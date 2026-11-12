@@ -22,10 +22,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  10 files changed, 130 insertions(+), 13 deletions(-)
 
 diff --git a/apps/frontend/messages/de-DE/settings.json b/apps/frontend/messages/de-DE/settings.json
-index e4cd03969..7e41ca28d 100644
+index 6e3876f55..75f14f68a 100644
 --- a/apps/frontend/messages/de-DE/settings.json
 +++ b/apps/frontend/messages/de-DE/settings.json
-@@ -285,6 +285,13 @@
+@@ -286,6 +286,13 @@
        "save_button": "Zeiteinstellungen speichern",
        "saved": "Zeiteinstellungen gespeichert",
        "save_failed": "Zeiteinstellungen konnten nicht gespeichert werden",
@@ -39,7 +39,7 @@ index e4cd03969..7e41ca28d 100644
        "customization": {
          "title": "Design anpassen"
        },
-@@ -298,7 +305,8 @@
+@@ -299,7 +306,8 @@
          "orange": "Orange",
          "pink": "Rosa",
          "violet": "Violett",
@@ -49,7 +49,7 @@ index e4cd03969..7e41ca28d 100644
        },
        "tone": {
          "title": "Hintergrundfarbe",
-@@ -313,7 +321,8 @@
+@@ -314,7 +322,8 @@
          "midnight": "Mitternacht",
          "forest": "Wald",
          "plum": "Pflaume",
@@ -60,10 +60,10 @@ index e4cd03969..7e41ca28d 100644
        "contrast": {
          "label": "Kontrast",
 diff --git a/apps/frontend/messages/en-GB/settings.json b/apps/frontend/messages/en-GB/settings.json
-index 09cbc2b08..fd3930563 100644
+index 5a39a953d..81d508637 100644
 --- a/apps/frontend/messages/en-GB/settings.json
 +++ b/apps/frontend/messages/en-GB/settings.json
-@@ -282,6 +282,13 @@
+@@ -283,6 +283,13 @@
        "save_button": "Save time settings",
        "saved": "Time settings saved",
        "save_failed": "Failed to save time settings",
@@ -77,7 +77,7 @@ index 09cbc2b08..fd3930563 100644
        "customization": {
          "title": "Theme customisation"
        },
-@@ -295,7 +302,8 @@
+@@ -296,7 +303,8 @@
          "orange": "Orange",
          "pink": "Pink",
          "violet": "Violet",
@@ -87,7 +87,7 @@ index 09cbc2b08..fd3930563 100644
        },
        "tone": {
          "title": "Background colour",
-@@ -310,7 +318,8 @@
+@@ -311,7 +319,8 @@
          "midnight": "Midnight",
          "forest": "Forest",
          "plum": "Plum",
@@ -98,7 +98,7 @@ index 09cbc2b08..fd3930563 100644
        "contrast": {
          "label": "Contrast",
 diff --git a/apps/frontend/src/app.css b/apps/frontend/src/app.css
-index 4aef8493e..0c04dff06 100644
+index 785b470e1..710731f1e 100644
 --- a/apps/frontend/src/app.css
 +++ b/apps/frontend/src/app.css
 @@ -543,6 +543,11 @@
