@@ -99,8 +99,10 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   d4–d100 (a badge counts each die), −1/+1, in Daggerheart rooms **Advantage**/**Disadvantage**,
   in Savage Worlds rooms **Wild Die** (on for players, off once the viewer's own latest roll was a
   GM roll; only for a single die → `!r wild d8` / `!r extra d8`) and **Damage** (`!r dmg …`). The
-  room's system is the one the bot last reported (`;sys=` or the system marker; `dh` before any
-  report). The panel shows the command; **Send** puts it into an empty composer and sends it, or
+  room's system comes from a pinned message with the system marker (the bot pins one on its system
+  command). The panel shows only in rooms with such a pin and in a direct message with the bot
+  account `pantheon` (DMs have no pins; there the system is the one the bot last reported, `dh`
+  before that). The panel shows the command; **Send** puts it into an empty composer and sends it, or
   posts it directly when the composer has other text. After any sent `!r`/`!roll` – clicked or
   typed – the panel shows the bot's answer to it: the total, the outcome next to it (Daggerheart
   (H)/(F)/(!), Savage Worlds 👍 plus a green arrow per raise, 👎, 👎! for a critical failure), the dice
@@ -135,14 +137,16 @@ The only coupling between a dice bot and the renderer is this text format in the
   failure), `fail`, `ok` (success), `r1`…`r9` (success with raises). Parameters may come in any order.
 - `;gm=1` (optional): the roll was made in the bot's GM mode (the dice tray shows GMs the latest roll
   per player).
-- `;sys=<system>` (optional): the bot's dice system of the room, `dh`, `swade` or `raw`; the dice tray
-  offers the duality roll only for `dh`. Other `;<name>=<value>` parameters are ignored, so bots can add parameters safely.
+- `;sys=<system>` (optional): the bot's dice system of the room, `dh`, `swade` or `raw`, only once it
+  was set in the room; the dice tray offers the duality roll only for `dh`. Other `;<name>=<value>` parameters are ignored, so bots can add parameters safely.
 
 A reply to a roll command without dice (an error such as "too many dice", or a hint) carries an
 invisible note marker instead: `[\u200b](#chatto-dice-note:by=<userId>)` (the link text is a
 zero-width space, so no client shows it; it may carry `;sys=` too). The dice tray (0006) shows such a
 note to the roller only. A reply to the bot's system command carries
-`[\u200b](#chatto-dice-system:<system>)`, so the tray learns a system change before the next roll.
+`[\u200b](#chatto-dice-system:<system>)`. In a channel the bot pins that message and makes it the
+room's collection thread; the tray reads the room's system from the pin, and offers the dice bar only
+where such a pin exists (or in the DM with the bot).
 Likewise a reply to the bot's mode commands (`!gm`, `!player`, `!mode`) carries
 `[\u200b](#chatto-dice-mode:by=<userId>;gm=0|1)`, so the tray switches between GM and player view
 (and the Wild Die default) at once; otherwise it learns the mode from the viewer's newest own roll.

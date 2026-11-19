@@ -20,20 +20,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  apps/frontend/messages/de-DE/composer.json    |  36 ++
  apps/frontend/messages/en-GB/composer.json    |  36 ++
- .../composer/ComposerDiceTray.svelte          |  32 ++
+ .../composer/ComposerDiceTray.svelte          |  36 ++
  .../composer/ComposerToolbar.svelte           |  10 +-
  .../composer/MessageComposer.svelte           |  25 +-
  .../composer/messageComposerState.svelte.ts   |  25 +
- apps/frontend/src/lib/diceTray/DiceBar.svelte | 287 +++++++++++
- .../src/lib/diceTray/DicePlayerRolls.svelte   | 114 +++++
- .../src/lib/diceTray/DiceTrayResults.svelte   | 123 +++++
+ apps/frontend/src/lib/diceTray/DiceBar.svelte | 287 ++++++++++
+ .../src/lib/diceTray/DicePlayerRolls.svelte   | 114 ++++
+ .../src/lib/diceTray/DiceTrayResults.svelte   | 131 +++++
  apps/frontend/src/lib/diceTray/DieIcon.svelte |  47 ++
- .../src/lib/diceTray/diceTray.svelte.spec.ts  | 271 ++++++++++
- .../src/lib/diceTray/diceTray.svelte.ts       | 481 ++++++++++++++++++
+ .../src/lib/diceTray/diceTray.svelte.spec.ts  | 332 ++++++++++++
+ .../src/lib/diceTray/diceTray.svelte.ts       | 505 ++++++++++++++++++
  apps/frontend/src/lib/diceTray/rollDisplay.ts |  92 ++++
  .../src/lib/i18n/identicalTranslations.ts     |   1 +
  .../[roomId]/ConversationPane.svelte          |   4 +
- 15 files changed, 1582 insertions(+), 2 deletions(-)
+ 15 files changed, 1679 insertions(+), 2 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte
  create mode 100644 apps/frontend/src/lib/diceTray/DiceBar.svelte
  create mode 100644 apps/frontend/src/lib/diceTray/DicePlayerRolls.svelte
@@ -139,15 +139,15 @@ index 64a039eea..be3758361 100644
  }
 diff --git a/apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte b/apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte
 new file mode 100644
-index 000000000..f9293a109
+index 000000000..27edc77b4
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,36 @@
 +<!--
 +@component
 +
-+Composer button that shows or hides the dice bar of the room. See
-+`$lib/diceTray/DiceBar.svelte`.
++Composer button that shows or hides the dice bar of the room, in rooms that
++offer it. See `$lib/diceTray/DiceBar.svelte`.
 +-->
 +<script lang="ts">
 +  import { CompactActionButton } from '$lib/ui';
@@ -157,24 +157,28 @@ index 000000000..f9293a109
 +
 +  let { roomId, disabled }: { roomId: string; disabled: boolean } = $props();
 +
-+  const tray = diceTray(useServerScope().serverId);
++  const serverScope = useServerScope();
++  const tray = diceTray(serverScope.serverId);
++  const available = $derived(tray.barAvailable(roomId, serverScope.store));
 +  const visible = $derived(tray.barVisible(roomId));
 +</script>
 +
-+<CompactActionButton
-+  wrapperClass="mobile-presentation:pill-button-group-touch"
-+  label={m('composer.dice_tray.bar')}
-+  type="button"
-+  onpointerdown={(event) => event.preventDefault()}
-+  onclick={() => tray.setBarVisible(roomId, !visible)}
-+  {disabled}
-+  aria-pressed={visible}
-+>
-+  <span
-+    aria-hidden="true"
-+    class={['iconify icon-[uil--dice-five] text-[15px]', visible && 'text-action']}
-+  ></span>
-+</CompactActionButton>
++{#if available}
++  <CompactActionButton
++    wrapperClass="mobile-presentation:pill-button-group-touch"
++    label={m('composer.dice_tray.bar')}
++    type="button"
++    onpointerdown={(event) => event.preventDefault()}
++    onclick={() => tray.setBarVisible(roomId, !visible)}
++    {disabled}
++    aria-pressed={visible}
++  >
++    <span
++      aria-hidden="true"
++      class={['iconify icon-[uil--dice-five] text-[15px]', visible && 'text-action']}
++    ></span>
++  </CompactActionButton>
++{/if}
 diff --git a/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte b/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte
 index 0a83d23cb..e60bd0bfb 100644
 --- a/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte
@@ -218,7 +222,7 @@ index 0a83d23cb..e60bd0bfb 100644
      <ComposerTimestampPicker disabled={inputDisabled} {editorApi} {effectiveTimezone} />
    </div>
 diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
-index 7f7bf6720..3337a342e 100644
+index 7f7bf6720..d9b7ce527 100644
 --- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 +++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 @@ -8,9 +8,12 @@
@@ -256,11 +260,11 @@ index 7f7bf6720..3337a342e 100644
        class="relative chat-input-surface min-w-0 px-2.5 py-1.5"
        class:opacity-50={composer.inputDisabled}
      >
-+      {#if !composer.isEditing && tray.barVisible(roomId)}
++      {#if !composer.isEditing && tray.barAvailable(roomId, stores) && tray.barVisible(roomId)}
 +        <div class="absolute end-0 bottom-full z-10 mb-2">
 +          <DiceBar
 +            {roomId}
-+            system={tray.system(roomId)}
++            system={tray.system(roomId, stores)}
 +            disabled={composer.inputDisabled}
 +            onsend={async (command) => {
 +              try {
@@ -749,27 +753,32 @@ index 000000000..a83bdb03f
 +</style>
 diff --git a/apps/frontend/src/lib/diceTray/DiceTrayResults.svelte b/apps/frontend/src/lib/diceTray/DiceTrayResults.svelte
 new file mode 100644
-index 000000000..9def640e0
+index 000000000..657b66363
 --- /dev/null
 +++ b/apps/frontend/src/lib/diceTray/DiceTrayResults.svelte
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,131 @@
 +<!--
 +@component
 +
 +Small card above the room composer with the latest dice bot results of the
 +room: the latest roll for players, the latest roll per player for a GM. It
 +follows live events, thread replies included, and loads the newest results of
-+the known collection thread once. See `$lib/diceTray/diceTray.svelte`.
++the collection thread (the pinned system message, else the last seen one). See `$lib/diceTray/diceTray.svelte`.
 +-->
 +<script lang="ts">
-+  import { onMount } from 'svelte';
 +  import { m } from '$lib/i18n/messages';
 +  import { useProjectionEvent } from '$lib/hooks';
 +  import { useServerScope } from '$lib/state/server/scope.svelte';
 +  import { createRoomTimelineAPI } from '@chatto/client/api/roomTimeline';
 +  import { unmask } from '@chatto/client/room/messages/helpers';
 +  import { isMessagePostedEvent } from '@chatto/client/timeline/timelineEvents';
-+  import { diceTray, parseDiceMode, parseDiceSystem, parseTrayRoll } from './diceTray.svelte';
++  import {
++    diceTray,
++    parseDiceMode,
++    parseDiceSystem,
++    parseTrayRoll,
++    pinnedSystem
++  } from './diceTray.svelte';
 +
 +  let { roomId }: { roomId: string } = $props();
 +
@@ -789,9 +798,8 @@ index 000000000..9def640e0
 +  // Hidden until a newer result arrives.
 +  let hiddenUntilAfter = $state<string | null>(null);
 +  // The dice bar shows the viewer's results itself; the card is for rooms without it.
-+  const visible = $derived(
-+    newestId !== null && newestId !== hiddenUntilAfter && !tray.barVisible(roomId)
-+  );
++  const barShown = $derived(tray.barAvailable(roomId, stores) && tray.barVisible(roomId));
++  const visible = $derived(newestId !== null && newestId !== hiddenUntilAfter && !barShown);
 +
 +  useProjectionEvent((update) => {
 +    const event = update.event;
@@ -812,8 +820,12 @@ index 000000000..9def640e0
 +    tray.ingest(roomId, roll, posted.threadRootEventId || null, stores.accountId, { live: true });
 +  });
 +
-+  onMount(() => {
-+    const threadRootEventId = tray.diceThread(roomId);
++  // The pinned system message that the bot set up as the collection thread, else the last seen one.
++  const threadRootEventId = $derived(
++    pinnedSystem(stores, roomId)?.eventId ?? tray.diceThread(roomId)
++  );
++
++  $effect(() => {
 +    if (!threadRootEventId) return;
 +    let cancelled = false;
 +    serverScope.connection
@@ -931,11 +943,13 @@ index 000000000..e5a6c8b40
 +</svg>
 diff --git a/apps/frontend/src/lib/diceTray/diceTray.svelte.spec.ts b/apps/frontend/src/lib/diceTray/diceTray.svelte.spec.ts
 new file mode 100644
-index 000000000..60032ad82
+index 000000000..656c13265
 --- /dev/null
 +++ b/apps/frontend/src/lib/diceTray/diceTray.svelte.spec.ts
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,332 @@
 +import { describe, expect, it } from 'vitest';
++import { RoomKind } from '@chatto/api-types/api/v1/rooms_pb';
++import type { ServerStateStore } from '@chatto/client/server/store';
 +import {
 +  ServerDiceTray,
 +  applyDiceAction,
@@ -945,7 +959,8 @@ index 000000000..60032ad82
 +  parseDiceMode,
 +  parseDiceSystem,
 +  parseRollCommand,
-+  parseTrayRoll
++  parseTrayRoll,
++  pinnedSystem
 +} from './diceTray.svelte';
 +
 +describe('parseRollCommand', () => {
@@ -1177,15 +1192,73 @@ index 000000000..60032ad82
 +  });
 +});
 +
++function fakeStore(pinnedBodies: Record<string, string[]> = {}) {
++  const users: Record<string, { login: string; isBot: boolean }> = {
++    u_bot: { login: 'Pantheon', isBot: true },
++    u_erato: { login: 'erato', isBot: true },
++    u_bob: { login: 'bob', isBot: false }
++  };
++  const rooms: Record<string, { room: { kind: RoomKind }; memberUserIds: string[] }> = {
++    dm_bot: { room: { kind: RoomKind.DM }, memberUserIds: ['u_me', 'u_bot'] },
++    dm_erato: { room: { kind: RoomKind.DM }, memberUserIds: ['u_me', 'u_erato'] },
++    dm_group: { room: { kind: RoomKind.DM }, memberUserIds: ['u_me', 'u_bot', 'u_bob'] },
++    channel: { room: { kind: RoomKind.CHANNEL }, memberUserIds: [] }
++  };
++  return {
++    projectionViewerId: 'u_me',
++    projection: {
++      rooms: { get: (id: string) => rooms[id] },
++      users: { view: (id: string) => users[id] }
++    },
++    rooms: {
++      pins: (id: string) => ({
++        items: (pinnedBodies[id] ?? []).map((body, index) => ({
++          message: { id: `pin${index}`, body }
++        }))
++      })
++    }
++  } as unknown as ServerStateStore;
++}
++
++const SYSTEM_PIN = '🎲 **System: Savage Worlds** [\u200b](#chatto-dice-system:swade)';
++
++describe('pinnedSystem', () => {
++  it('reads the system from a pinned message with the system marker', () => {
++    expect(pinnedSystem(fakeStore({ channel: ['Hausregeln', SYSTEM_PIN] }), 'channel')).toEqual({
++      system: 'swade',
++      eventId: 'pin1'
++    });
++    expect(pinnedSystem(fakeStore({ channel: ['Hausregeln'] }), 'channel')).toBeNull();
++  });
++});
++
 +describe('ServerDiceTray.system', () => {
-+  it('defaults to Daggerheart and keeps the newest reported system', () => {
++  it('prefers the pinned system, then the newest reported one, then Daggerheart', () => {
 +    const tray = new ServerDiceTray('server-system-test');
-+    expect(tray.system('r1')).toBe('dh');
-+    tray.noteSystem('r1', 'swade', 2000);
-+    tray.noteSystem('r1', 'dh', 1000); // an older message loaded later
-+    expect(tray.system('r1')).toBe('swade');
-+    tray.noteSystem('r1', 'raw', 3000);
-+    expect(tray.system('r1')).toBe('raw');
++    const store = fakeStore();
++    expect(tray.system('dm_bot', store)).toBe('dh');
++    tray.noteSystem('dm_bot', 'swade', 2000);
++    tray.noteSystem('dm_bot', 'dh', 1000); // an older message loaded later
++    expect(tray.system('dm_bot', store)).toBe('swade');
++    tray.noteSystem('dm_bot', 'raw', 3000);
++    expect(tray.system('dm_bot', store)).toBe('raw');
++    tray.noteSystem('channel', 'raw', 3000);
++    expect(tray.system('channel', fakeStore({ channel: [SYSTEM_PIN] }))).toBe('swade');
++  });
++});
++
++describe('ServerDiceTray.barAvailable', () => {
++  it('offers the bar in rooms with a pinned system and in the DM with the dice bot', () => {
++    const tray = new ServerDiceTray('server-bar-available');
++    const store = fakeStore();
++    expect(tray.barAvailable('channel', store)).toBe(false);
++    expect(tray.barAvailable('dm_bot', store)).toBe(true);
++    expect(tray.barAvailable('dm_erato', store)).toBe(false);
++    expect(tray.barAvailable('dm_group', store)).toBe(false);
++    // A system from a reply alone does not offer the bar.
++    tray.noteSystem('channel', 'swade', 1000);
++    expect(tray.barAvailable('channel', store)).toBe(false);
++    expect(tray.barAvailable('channel', fakeStore({ channel: [SYSTEM_PIN] }))).toBe(true);
 +  });
 +});
 +
@@ -1208,10 +1281,10 @@ index 000000000..60032ad82
 +});
 diff --git a/apps/frontend/src/lib/diceTray/diceTray.svelte.ts b/apps/frontend/src/lib/diceTray/diceTray.svelte.ts
 new file mode 100644
-index 000000000..ee337d5e8
+index 000000000..efb2f8789
 --- /dev/null
 +++ b/apps/frontend/src/lib/diceTray/diceTray.svelte.ts
-@@ -0,0 +1,481 @@
+@@ -0,0 +1,505 @@
 +/**
 + * Dice tray: a dice bar at the composer and the latest dice bot results.
 + *
@@ -1229,10 +1302,15 @@ index 000000000..ee337d5e8
 + * `[\u200b](#chatto-dice-note:by=<userId>)`; only the roller sees it in the tray.
 + * Both markers may carry `;sys=<system>`, the bot's dice system of the room, and a
 + * reply to the bot's system command carries `[\u200b](#chatto-dice-system:<system>)`.
-+ * The bar offers advantage and disadvantage only while the room's system is `dh`.
-+ * All state is device-local.
++ * The bot's system command in a channel pins a message with the system marker; that
++ * message is also the room's collection thread. The bar shows only in rooms with such
++ * a pin and in a direct message with the dice bot (DMs have no pins; there the system
++ * comes from the bot's replies, `dh` before one), and offers advantage and
++ * disadvantage only while the room's system is `dh`. All other state is device-local.
 + */
 +
++import { RoomKind } from '@chatto/api-types/api/v1/rooms_pb';
++import type { ServerStateStore } from '@chatto/client/server/store';
 +import { Codecs, serverSlot, type StorageSlot } from '@chatto/client/storage/slot';
 +
 +/** Die sizes that the tray offers. */
@@ -1372,6 +1450,36 @@ index 000000000..ee337d5e8
 +/** Dice systems of the bot; `dh` (Daggerheart) is the bot's default. */
 +export type DiceSystem = 'dh' | 'swade' | 'raw';
 +const DICE_SYSTEMS: readonly string[] = ['dh', 'swade', 'raw'];
++
++/** Login of the dice bot; a direct message with it always offers the dice bar. */
++const DICE_BOT_LOGIN = 'pantheon';
++
++/** The system that a room's pinned bot message names, and that message, or null. */
++export function pinnedSystem(
++  store: ServerStateStore,
++  roomId: string
++): { system: DiceSystem; eventId: string } | null {
++  // Only channels have pins.
++  if (store.projection.rooms.get(roomId)?.room?.kind !== RoomKind.CHANNEL) return null;
++  for (const { message } of store.rooms.pins(roomId).items) {
++    const system = message?.body?.includes('#chatto-dice-system:')
++      ? parseDiceSystem(message.body)
++      : null;
++    if (system) return { system, eventId: message!.id };
++  }
++  return null;
++}
++
++/** Whether a room is a one-to-one direct message between the viewer and the dice bot. */
++export function isDiceBotDm(store: ServerStateStore, roomId: string): boolean {
++  const room = store.projection.rooms.get(roomId);
++  const viewerId = store.projectionViewerId;
++  if (room?.room?.kind !== RoomKind.DM || !viewerId) return false;
++  const otherIds = room.memberUserIds.filter((id) => id !== viewerId);
++  if (otherIds.length !== 1) return false;
++  const other = store.projection.users.view(otherIds[0]);
++  return !!other?.isBot && other.login.toLowerCase() === DICE_BOT_LOGIN;
++}
 +
 +const SYSTEM_MARKER = /#chatto-dice(?:-system:|(?:-note)?:[^)\s]*;sys=)(\w{1,16})/;
 +
@@ -1534,19 +1642,6 @@ index 000000000..ee337d5e8
 +  atMs: number;
 +};
 +
-+const systemsCodec = Codecs.json<Record<string, RoomSystem>>(
-+  (value): value is Record<string, RoomSystem> =>
-+    typeof value === 'object' &&
-+    value !== null &&
-+    Object.values(value).every(
-+      (entry) =>
-+        typeof entry === 'object' &&
-+        entry !== null &&
-+        DICE_SYSTEMS.includes((entry as RoomSystem).system) &&
-+        typeof (entry as RoomSystem).atMs === 'number'
-+    )
-+);
-+
 +const modesCodec = Codecs.json<Record<string, UserMode>>(
 +  (value): value is Record<string, UserMode> =>
 +    typeof value === 'object' &&
@@ -1578,11 +1673,11 @@ index 000000000..ee337d5e8
 +export class ServerDiceTray {
 +  readonly #threads: StorageSlot<Record<string, string>>;
 +  readonly #modes: StorageSlot<Record<string, UserMode>>;
-+  readonly #systems: StorageSlot<Record<string, RoomSystem>>;
 +  readonly #bar: StorageSlot<Record<string, boolean>>;
 +  // Each RoomDiceRolls is reactive itself; this only hands out one per room.
 +  readonly #rooms: Record<string, RoomDiceRolls> = {};
 +  #threadIds = $state<Record<string, string>>({});
++  // From the bot's replies, for DMs without pins; not stored.
 +  #systemByRoom = $state<Record<string, RoomSystem>>({});
 +  #barByRoom = $state<Record<string, boolean>>({});
 +  #sentByRoom = $state<Record<string, SentRoll>>({});
@@ -1594,13 +1689,16 @@ index 000000000..ee337d5e8
 +    this.#modes = serverSlot(serverId, 'dice-tray-modes', {}, modesCodec);
 +    this.#threadIds = this.#threads.get();
 +    this.#modeByUser = this.#modes.get();
-+    this.#systems = serverSlot(serverId, 'dice-tray-systems', {}, systemsCodec);
-+    this.#systemByRoom = this.#systems.get();
 +    this.#bar = serverSlot(serverId, 'dice-bar-rooms', {}, barCodec);
 +    this.#barByRoom = this.#bar.get();
 +  }
 +
-+  /** Whether the dice bar shows in a room; it shows until the viewer hides it there. */
++  /** Whether a room offers the dice bar: it has a pinned system, or it is a DM with the dice bot. */
++  barAvailable(roomId: string, store: ServerStateStore): boolean {
++    return pinnedSystem(store, roomId) !== null || isDiceBotDm(store, roomId);
++  }
++
++  /** Whether the dice bar shows in a room that offers it; it shows until the viewer hides it there. */
 +  barVisible(roomId: string): boolean {
 +    return this.#barByRoom[roomId] ?? true;
 +  }
@@ -1632,9 +1730,9 @@ index 000000000..ee337d5e8
 +    this.#bar.set(this.#barByRoom);
 +  }
 +
-+  /** The room's dice system as the bot last reported it; the bot's default before that. */
-+  system(roomId: string): DiceSystem {
-+    return this.#systemByRoom[roomId]?.system ?? 'dh';
++  /** The room's pinned dice system, else as the bot last reported it, else the bot's default. */
++  system(roomId: string, store: ServerStateStore): DiceSystem {
++    return pinnedSystem(store, roomId)?.system ?? this.#systemByRoom[roomId]?.system ?? 'dh';
 +  }
 +
 +  /** Record the system that a bot message names; older messages never win. */
@@ -1642,7 +1740,6 @@ index 000000000..ee337d5e8
 +    const known = this.#systemByRoom[roomId];
 +    if (known && known.atMs >= atMs) return;
 +    this.#systemByRoom = { ...this.#systemByRoom, [roomId]: { system, atMs } };
-+    this.#systems.set(this.#systemByRoom);
 +  }
 +
 +  /** Whether the viewer is in the bot's GM mode; players until a roll or mode reply says otherwise. */
@@ -1826,5 +1923,5 @@ index 34a2b923b..1e0f0a6f1 100644
      {...composer}
      {roomId}
 -- 
-2.56.0
+2.56.1
 
