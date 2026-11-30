@@ -11,7 +11,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  apps/frontend/messages/de-DE/settings.json    | 13 ++++-
  apps/frontend/messages/en-GB/settings.json    | 13 ++++-
- apps/frontend/src/app.css                     | 17 +++++-
  apps/frontend/src/app.html                    |  6 ++-
  apps/frontend/src/appHtml.spec.ts             |  5 +-
  .../settings/AccentColorPicker.svelte         |  2 +-
@@ -19,13 +18,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  .../lib/state/userPreferences.svelte.spec.ts  | 19 +++++++
  .../src/lib/state/userPreferences.svelte.ts   | 52 ++++++++++++++++++-
  .../appearance.page.svelte.spec.ts            |  2 +-
+ apps/frontend/src/styles/themes.css           | 17 +++++-
  10 files changed, 130 insertions(+), 13 deletions(-)
 
 diff --git a/apps/frontend/messages/de-DE/settings.json b/apps/frontend/messages/de-DE/settings.json
-index 6e3876f55..75f14f68a 100644
+index 80955be89..906a208c4 100644
 --- a/apps/frontend/messages/de-DE/settings.json
 +++ b/apps/frontend/messages/de-DE/settings.json
-@@ -286,6 +286,13 @@
+@@ -292,6 +292,13 @@
        "save_button": "Zeiteinstellungen speichern",
        "saved": "Zeiteinstellungen gespeichert",
        "save_failed": "Zeiteinstellungen konnten nicht gespeichert werden",
@@ -39,7 +39,7 @@ index 6e3876f55..75f14f68a 100644
        "customization": {
          "title": "Design anpassen"
        },
-@@ -299,7 +306,8 @@
+@@ -305,7 +312,8 @@
          "orange": "Orange",
          "pink": "Rosa",
          "violet": "Violett",
@@ -49,7 +49,7 @@ index 6e3876f55..75f14f68a 100644
        },
        "tone": {
          "title": "Hintergrundfarbe",
-@@ -314,7 +322,8 @@
+@@ -320,7 +328,8 @@
          "midnight": "Mitternacht",
          "forest": "Wald",
          "plum": "Pflaume",
@@ -60,10 +60,10 @@ index 6e3876f55..75f14f68a 100644
        "contrast": {
          "label": "Kontrast",
 diff --git a/apps/frontend/messages/en-GB/settings.json b/apps/frontend/messages/en-GB/settings.json
-index 5a39a953d..81d508637 100644
+index 50d0369f0..52dce9236 100644
 --- a/apps/frontend/messages/en-GB/settings.json
 +++ b/apps/frontend/messages/en-GB/settings.json
-@@ -283,6 +283,13 @@
+@@ -292,6 +292,13 @@
        "save_button": "Save time settings",
        "saved": "Time settings saved",
        "save_failed": "Failed to save time settings",
@@ -77,7 +77,7 @@ index 5a39a953d..81d508637 100644
        "customization": {
          "title": "Theme customisation"
        },
-@@ -296,7 +303,8 @@
+@@ -305,7 +312,8 @@
          "orange": "Orange",
          "pink": "Pink",
          "violet": "Violet",
@@ -87,7 +87,7 @@ index 5a39a953d..81d508637 100644
        },
        "tone": {
          "title": "Background colour",
-@@ -311,7 +319,8 @@
+@@ -320,7 +328,8 @@
          "midnight": "Midnight",
          "forest": "Forest",
          "plum": "Plum",
@@ -97,50 +97,8 @@ index 5a39a953d..81d508637 100644
        },
        "contrast": {
          "label": "Contrast",
-diff --git a/apps/frontend/src/app.css b/apps/frontend/src/app.css
-index 785b470e1..710731f1e 100644
---- a/apps/frontend/src/app.css
-+++ b/apps/frontend/src/app.css
-@@ -543,6 +543,11 @@
-   --accent-strong: var(--color-neutral-700);
-   --accent-bright: var(--color-neutral-300);
- }
-+/* Gold of the Nachtgold scheme. The strong step stays dark enough for white labels. */
-+[data-accent='gold'] {
-+  --accent-strong: oklch(50% 0.105 78);
-+  --accent-bright: oklch(83% 0.14 85);
-+}
- 
- /*
-  * Surface tones.
-@@ -779,7 +784,10 @@
- :root[data-theme='dark'][data-dark-tone='plum'],
- [data-tone='clay'],
- :root:not([data-theme='dark'])[data-light-tone='clay'],
--:root[data-theme='dark'][data-dark-tone='clay'] {
-+:root[data-theme='dark'][data-dark-tone='clay'],
-+[data-tone='navy'],
-+:root:not([data-theme='dark'])[data-light-tone='navy'],
-+:root[data-theme='dark'][data-dark-tone='navy'] {
-   --tone-source-100: oklch(50% calc(var(--tone-chroma) * 0.2) var(--tone-hue));
-   --tone-source-200: oklch(50% calc(var(--tone-chroma) * 0.3) var(--tone-hue));
-   --tone-source-300: oklch(50% calc(var(--tone-chroma) * 0.45) var(--tone-hue));
-@@ -815,6 +823,13 @@
-   --tone-hue: 45;
-   --tone-chroma: 0.06;
- }
-+/* Navy of the Nachtgold scheme: bluer and less violet than midnight. */
-+[data-tone='navy'],
-+:root:not([data-theme='dark'])[data-light-tone='navy'],
-+:root[data-theme='dark'][data-dark-tone='navy'] {
-+  --tone-hue: 250;
-+  --tone-chroma: 0.075;
-+}
- 
- @theme {
-   /* Readable width of the content column of a pane page (`max-w-pane`), and
 diff --git a/apps/frontend/src/app.html b/apps/frontend/src/app.html
-index e0e225849..61abd52a0 100644
+index eceb41e65..f2d75ad3b 100644
 --- a/apps/frontend/src/app.html
 +++ b/apps/frontend/src/app.html
 @@ -47,7 +47,8 @@
@@ -200,10 +158,10 @@ index bc2aca86f..a773fd147 100644
      {#each accentColors as color (color)}
        <label
 diff --git a/apps/frontend/src/lib/components/settings/AppAppearanceSettings.svelte b/apps/frontend/src/lib/components/settings/AppAppearanceSettings.svelte
-index 57aff90c3..c33b699f6 100644
+index 6a53e73ae..2ef17ac39 100644
 --- a/apps/frontend/src/lib/components/settings/AppAppearanceSettings.svelte
 +++ b/apps/frontend/src/lib/components/settings/AppAppearanceSettings.svelte
-@@ -170,6 +170,20 @@
+@@ -174,6 +174,20 @@
          icon="iconify icon-[uil--palette]"
        >
          <div class="flex flex-col gap-6">
@@ -255,7 +213,7 @@ index 6205d4f91..cdff00c67 100644
      localStorage.setItem(
        STORAGE_KEY,
 diff --git a/apps/frontend/src/lib/state/userPreferences.svelte.ts b/apps/frontend/src/lib/state/userPreferences.svelte.ts
-index d10809d39..68999c132 100644
+index 99b47b383..1282dc936 100644
 --- a/apps/frontend/src/lib/state/userPreferences.svelte.ts
 +++ b/apps/frontend/src/lib/state/userPreferences.svelte.ts
 @@ -30,7 +30,8 @@ export const accentColors = [
@@ -351,6 +309,45 @@ index ce91d9d0b..eae1f76fe 100644
      // The visible swatch labels the hidden native radio and forwards focus to it.
      await userEvent.click(
        accents.getByRole('radio', { name: 'Violet', exact: true }).element().nextElementSibling!
+diff --git a/apps/frontend/src/styles/themes.css b/apps/frontend/src/styles/themes.css
+index 24ba56ace..d4a008a35 100644
+--- a/apps/frontend/src/styles/themes.css
++++ b/apps/frontend/src/styles/themes.css
+@@ -313,6 +313,11 @@
+   --accent-strong: var(--color-neutral-700);
+   --accent-bright: var(--color-neutral-300);
+ }
++/* Gold of the Nachtgold scheme. The strong step stays dark enough for white labels. */
++[data-accent='gold'] {
++  --accent-strong: oklch(50% 0.105 78);
++  --accent-bright: oklch(83% 0.14 85);
++}
+ 
+ /*
+  * Surface tones.
+@@ -549,7 +554,10 @@
+ :root[data-theme='dark'][data-dark-tone='plum'],
+ [data-tone='clay'],
+ :root:not([data-theme='dark'])[data-light-tone='clay'],
+-:root[data-theme='dark'][data-dark-tone='clay'] {
++:root[data-theme='dark'][data-dark-tone='clay'],
++[data-tone='navy'],
++:root:not([data-theme='dark'])[data-light-tone='navy'],
++:root[data-theme='dark'][data-dark-tone='navy'] {
+   --tone-source-100: oklch(50% calc(var(--tone-chroma) * 0.2) var(--tone-hue));
+   --tone-source-200: oklch(50% calc(var(--tone-chroma) * 0.3) var(--tone-hue));
+   --tone-source-300: oklch(50% calc(var(--tone-chroma) * 0.45) var(--tone-hue));
+@@ -585,3 +593,10 @@
+   --tone-hue: 45;
+   --tone-chroma: 0.06;
+ }
++/* Navy of the Nachtgold scheme: bluer and less violet than midnight. */
++[data-tone='navy'],
++:root:not([data-theme='dark'])[data-light-tone='navy'],
++:root[data-theme='dark'][data-dark-tone='navy'] {
++  --tone-hue: 250;
++  --tone-chroma: 0.075;
++}
 -- 
-2.56.0
+2.56.1
 

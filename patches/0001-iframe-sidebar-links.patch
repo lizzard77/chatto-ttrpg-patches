@@ -15,10 +15,10 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  create mode 100644 apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 
 diff --git a/apps/frontend/messages/de-DE/room.json b/apps/frontend/messages/de-DE/room.json
-index 013380efb..a1ec7db4a 100644
+index eecb39999..af8d1c112 100644
 --- a/apps/frontend/messages/de-DE/room.json
 +++ b/apps/frontend/messages/de-DE/room.json
-@@ -318,6 +318,10 @@
+@@ -326,6 +326,10 @@
        "label": "Beschriftung",
        "url": "URL",
        "link_url_placeholder": "https://docs.example.com oder /docs",
@@ -30,10 +30,10 @@ index 013380efb..a1ec7db4a 100644
        "delete_link_prompt": "Bist du sicher, dass du {label} löschen möchtest?",
        "archive_room": "Raum archivieren",
 diff --git a/apps/frontend/messages/en-GB/room.json b/apps/frontend/messages/en-GB/room.json
-index c2435a32e..577961870 100644
+index 42b408337..f9d21627f 100644
 --- a/apps/frontend/messages/en-GB/room.json
 +++ b/apps/frontend/messages/en-GB/room.json
-@@ -318,6 +318,10 @@
+@@ -326,6 +326,10 @@
        "label": "Label",
        "url": "URL",
        "link_url_placeholder": "https://docs.example.com or /docs",
@@ -255,11 +255,11 @@ index 000000000..ca3d0b628
 +  {/if}
 +</div>
 diff --git a/apps/frontend/src/routes/chat/[serverId]/manage/rooms/AdminRoomLayoutEditor.svelte b/apps/frontend/src/routes/chat/[serverId]/manage/rooms/AdminRoomLayoutEditor.svelte
-index 7e284e8d8..a5543b025 100644
+index 2760c492e..17c645fc6 100644
 --- a/apps/frontend/src/routes/chat/[serverId]/manage/rooms/AdminRoomLayoutEditor.svelte
 +++ b/apps/frontend/src/routes/chat/[serverId]/manage/rooms/AdminRoomLayoutEditor.svelte
 @@ -22,7 +22,12 @@
-     LoadingFog,
+     LoadingDots,
      PaneHeader
    } from '$lib/ui';
 -  import { Button, TextInput } from '$lib/ui/form';
@@ -340,5 +340,5 @@ index 7e284e8d8..a5543b025 100644
  
  {#if deleteGroupConfirmDialogVisible && deleteGroupConfirm}
 -- 
-2.56.0
+2.56.1
 

@@ -44,10 +44,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 apps/frontend/src/lib/diceTray/rollDisplay.ts
 
 diff --git a/apps/frontend/messages/de-DE/composer.json b/apps/frontend/messages/de-DE/composer.json
-index c3a75ff26..b83a60749 100644
+index 53b7b86f3..3ab18b0dc 100644
 --- a/apps/frontend/messages/de-DE/composer.json
 +++ b/apps/frontend/messages/de-DE/composer.json
-@@ -78,6 +78,42 @@
+@@ -82,6 +82,42 @@
        "all_room_members": "Alle Raummitglieder",
        "members_here": "Gerade anwesende Mitglieder",
        "role": "Rolle"
@@ -91,10 +91,10 @@ index c3a75ff26..b83a60749 100644
    }
  }
 diff --git a/apps/frontend/messages/en-GB/composer.json b/apps/frontend/messages/en-GB/composer.json
-index 64a039eea..be3758361 100644
+index 4fc53a394..64312e438 100644
 --- a/apps/frontend/messages/en-GB/composer.json
 +++ b/apps/frontend/messages/en-GB/composer.json
-@@ -78,6 +78,42 @@
+@@ -82,6 +82,42 @@
        "all_room_members": "All room members",
        "members_here": "Members currently here",
        "role": "Role"
@@ -222,7 +222,7 @@ index 0a83d23cb..e60bd0bfb 100644
      <ComposerTimestampPicker disabled={inputDisabled} {editorApi} {effectiveTimezone} />
    </div>
 diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
-index 7f7bf6720..d9b7ce527 100644
+index 04c10737d..a99f6abab 100644
 --- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 +++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 @@ -8,9 +8,12 @@
@@ -280,7 +280,7 @@ index 7f7bf6720..d9b7ce527 100644
        <ComposerModeIndicators
          inReplyTo={replyState.messageEventId ?? undefined}
          replyDisplayName={replyState.actorDisplayName || undefined}
-@@ -409,6 +431,7 @@
+@@ -408,6 +430,7 @@
            onToggleAlsoSendToChannel={() =>
              (composer.alsoSendToChannel = !composer.alsoSendToChannel)}
            onsubmit={() => composer.submit()}
@@ -289,10 +289,10 @@ index 7f7bf6720..d9b7ce527 100644
        </div>
      </div>
 diff --git a/apps/frontend/src/lib/components/composer/messageComposerState.svelte.ts b/apps/frontend/src/lib/components/composer/messageComposerState.svelte.ts
-index 96bba982e..d214dcff2 100644
+index 99ea39ed6..d09896925 100644
 --- a/apps/frontend/src/lib/components/composer/messageComposerState.svelte.ts
 +++ b/apps/frontend/src/lib/components/composer/messageComposerState.svelte.ts
-@@ -121,6 +121,8 @@ type MessageComposerDependencies = {
+@@ -122,6 +122,8 @@ type MessageComposerDependencies = {
    roomUnreadStore: RoomUnreadStore;
    getMessageAPI: () => ReturnType<typeof createMessageAPI>;
    getLinkPreviewAPI: () => ReturnType<typeof createLinkPreviewAPI>;
@@ -301,7 +301,7 @@ index 96bba982e..d214dcff2 100644
  };
  
  export function bodyForSend(text: string): string {
-@@ -415,6 +417,28 @@ export class MessageComposerState {
+@@ -417,6 +419,28 @@ export class MessageComposerState {
      this.autocomplete.update();
    }
  
@@ -330,7 +330,7 @@ index 96bba982e..d214dcff2 100644
    handleEditorReady(api: ComposerEditorApi): void {
      this.editorApi = api;
      if (this.message) api.setContent(this.message);
-@@ -623,6 +647,7 @@ export class MessageComposerState {
+@@ -628,6 +652,7 @@ export class MessageComposerState {
      const bodyToSend = bodyForSend(this.message);
      const filesToSend = this.hasSendableAttachments ? [...this.attachments.selectedFiles] : null;
      if (!hasVisibleContent(bodyToSend) && !filesToSend) return;

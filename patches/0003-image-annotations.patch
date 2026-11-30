@@ -29,12 +29,12 @@ the image's author, so they cause no thread notifications by themselves.
  apps/frontend/src/lib/i18n/catalogSections.js |   1 +
  apps/frontend/src/lib/markdown.ts             |  23 ++
  .../src/lib/ui/AttachmentPreview.svelte       |  12 +-
- apps/frontend/src/lib/ui/ZoomableImage.svelte |  29 +-
+ apps/frontend/src/lib/ui/ZoomableImage.svelte |  48 ++-
  .../chat/modals/AttachmentViewerModal.svelte  | 110 ++++++
  cli/internal/core/image_annotations.go        |  22 ++
  cli/internal/core/image_annotations_test.go   |  23 ++
  cli/internal/core/messages.go                 |   3 +-
- 14 files changed, 1103 insertions(+), 5 deletions(-)
+ 14 files changed, 1122 insertions(+), 5 deletions(-)
  create mode 100644 apps/frontend/messages/de-DE/annotations.json
  create mode 100644 apps/frontend/messages/en-GB/annotations.json
  create mode 100644 apps/frontend/src/lib/annotations/AnnotationLayer.svelte
@@ -966,7 +966,7 @@ index 000000000..713cd2407
 +  }
 +}
 diff --git a/apps/frontend/src/lib/i18n/catalogSections.js b/apps/frontend/src/lib/i18n/catalogSections.js
-index fd6d315b6..b49c545ac 100644
+index 291220c7e..c7733ae24 100644
 --- a/apps/frontend/src/lib/i18n/catalogSections.js
 +++ b/apps/frontend/src/lib/i18n/catalogSections.js
 @@ -1,6 +1,7 @@
@@ -978,7 +978,7 @@ index fd6d315b6..b49c545ac 100644
    'chat',
    'common',
 diff --git a/apps/frontend/src/lib/markdown.ts b/apps/frontend/src/lib/markdown.ts
-index 3a5156b55..c06261b91 100644
+index 460573c8c..4f9fe75a9 100644
 --- a/apps/frontend/src/lib/markdown.ts
 +++ b/apps/frontend/src/lib/markdown.ts
 @@ -3,6 +3,7 @@ import { parseArtifactFence, type ArtifactFence } from './artifactFence';
@@ -989,7 +989,7 @@ index 3a5156b55..c06261b91 100644
  import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs';
  import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs';
  import type StateBlock from 'markdown-it/lib/rules_block/state_block.mjs';
-@@ -441,6 +442,27 @@ function renderChatLineBreak(tokens: Token[], idx: number): string {
+@@ -459,6 +460,27 @@ function renderChatLineBreak(tokens: Token[], idx: number): string {
    return lineAfterBreakIsWhitespaceOnly(tokens, idx) ? '' : '<br>\n';
  }
  
@@ -1017,7 +1017,7 @@ index 3a5156b55..c06261b91 100644
  function renderParagraphOpen(tokens: Token[], idx: number): string {
    return tokens[idx].hidden ? '<span class="list-item-content">' : '<p>';
  }
-@@ -529,6 +551,7 @@ function initialize(): void {
+@@ -547,6 +569,7 @@ function initialize(): void {
  
    // Disable unwanted syntax - only keep what we explicitly want
    md.disable([...DISABLED_RULES]);
@@ -1026,7 +1026,7 @@ index 3a5156b55..c06261b91 100644
    // Named footnotes share the normal block and inline formatting rules.
    // Keep Pandoc's inline-note extension disabled so renderInlineMarkdown
 diff --git a/apps/frontend/src/lib/ui/AttachmentPreview.svelte b/apps/frontend/src/lib/ui/AttachmentPreview.svelte
-index 05b5821cd..8c2736192 100644
+index d525c5de8..1978c5b59 100644
 --- a/apps/frontend/src/lib/ui/AttachmentPreview.svelte
 +++ b/apps/frontend/src/lib/ui/AttachmentPreview.svelte
 @@ -6,7 +6,8 @@ component on selection changes so playback and consent cannot cross items.
@@ -1037,9 +1037,9 @@ index 05b5821cd..8c2736192 100644
 +  import type { Snippet } from 'svelte';
 +  import ZoomableImage, { type ZoomableImageOverlay } from './ZoomableImage.svelte';
    import LoadingFog from './LoadingFog.svelte';
-   import MarkdownHtml from './MarkdownHtml.svelte';
-   import type { MessageAttachmentView } from '@chatto/client/timeline/messageAttachments';
-@@ -22,7 +23,9 @@ component on selection changes so playback and consent cannot cross items.
+   import LoadingDots from './LoadingDots.svelte';
+   import ScrollFader from './ScrollFader.svelte';
+@@ -25,7 +26,9 @@ component on selection changes so playback and consent cannot cross items.
      zoomable = false,
      pdfViewerEnabled = typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === true,
      onpreview,
@@ -1050,7 +1050,7 @@ index 05b5821cd..8c2736192 100644
    }: {
      item: MessageAttachmentView;
      serverId: string;
-@@ -36,6 +39,9 @@ component on selection changes so playback and consent cannot cross items.
+@@ -41,6 +44,9 @@ component on selection changes so playback and consent cannot cross items.
      pdfViewerEnabled?: boolean;
      onpreview: () => void;
      onerror: () => Promise<string | null>;
@@ -1060,7 +1060,7 @@ index 05b5821cd..8c2736192 100644
    } = $props();
    const type = $derived(item.contentType.split(';', 1)[0].trim().toLowerCase());
    const html = $derived(isHtmlAttachment(type));
-@@ -117,6 +123,8 @@ component on selection changes so playback and consent cannot cross items.
+@@ -133,6 +139,8 @@ component on selection changes so playback and consent cannot cross items.
        onerror={() => {
          void onerror();
        }}
@@ -1070,10 +1070,10 @@ index 05b5821cd..8c2736192 100644
    {:else}
      <img
 diff --git a/apps/frontend/src/lib/ui/ZoomableImage.svelte b/apps/frontend/src/lib/ui/ZoomableImage.svelte
-index 8228aef9c..e7fc48811 100644
+index 58361c1b1..e6457f237 100644
 --- a/apps/frontend/src/lib/ui/ZoomableImage.svelte
 +++ b/apps/frontend/src/lib/ui/ZoomableImage.svelte
-@@ -7,9 +7,18 @@ Controls live in the viewer footer when one is provided through context.
+@@ -7,12 +7,23 @@ Controls live in the viewer footer when one is provided through context.
    const MIN_ZOOM = 0.25;
    /** Maximum magnification relative to the fitted image. */
    const MAX_ZOOM = 16;
@@ -1091,8 +1091,13 @@ index 8228aef9c..e7fc48811 100644
 +  import type { Snippet } from 'svelte';
    import { SvelteMap } from 'svelte/reactivity';
    import { m } from '$lib/i18n/messages';
-   import { useImageControls, hasImageControls } from './imageControlsContext';
-@@ -20,13 +29,19 @@ Controls live in the viewer footer when one is provided through context.
+   import {
++    useImageControls,
++    hasImageControls,
+     useImageZoomControls,
+     hasImageZoomControls,
+     type ImageZoomController
+@@ -25,13 +36,19 @@ Controls live in the viewer footer when one is provided through context.
      src,
      alt,
      onerror,
@@ -1113,15 +1118,32 @@ index 8228aef9c..e7fc48811 100644
    } = $props();
  
    let stage: HTMLDivElement;
-@@ -51,6 +66,7 @@ Controls live in the viewer footer when one is provided through context.
-   const percent = $derived(Math.round(zoom * 100));
+@@ -41,6 +58,16 @@ Controls live in the viewer footer when one is provided through context.
+   function connectControls() {
+     return viewerZoomControls?.(zoomControls);
+   }
++
++  const viewerControls = hasImageControls() ? useImageControls() : undefined;
++
++  /** Move the extra toolbar into the viewer footer, after the zoom buttons. */
++  function placeToolbar(node: HTMLDivElement) {
++    const target = viewerControls?.();
++    if (!target) return;
++    target.append(node);
++    return () => node.remove();
++  }
+   let zoom = $state(1);
+   let offsetX = $state(0);
+   let offsetY = $state(0);
+@@ -69,6 +96,7 @@ Controls live in the viewer footer when one is provided through context.
+   };
    const poster = $derived(svgSource ? svgDataUrl(svgAnimationPoster(svgSource)) : src);
    const limits = $derived(bounds());
 +  const transform = $derived(`translate(${offsetX}px, ${offsetY}px) scale(${zoom})`);
  
    /** Limit panning to the fitted image's enlarged edges. */
    function bounds(atZoom = zoom) {
-@@ -246,7 +262,7 @@ Controls live in the viewer footer when one is provided through context.
+@@ -265,7 +293,7 @@ Controls live in the viewer footer when one is provided through context.
    >
      <div
        class="image-canvas-layer absolute inset-0"
@@ -1130,7 +1152,7 @@ index 8228aef9c..e7fc48811 100644
      >
        <img
          src={poster}
-@@ -269,6 +285,14 @@ Controls live in the viewer footer when one is provided through context.
+@@ -288,6 +316,14 @@ Controls live in the viewer footer when one is provided through context.
          </div>
        {/if}
      </div>
@@ -1145,15 +1167,21 @@ index 8228aef9c..e7fc48811 100644
      <span
        aria-hidden="true"
        class={[
-@@ -333,5 +357,6 @@ Controls live in the viewer footer when one is provided through context.
-     >
-       {m('ui.image_modal.fit')}
-     </button>
-+    {@render toolbar?.()}
-   </div>
+@@ -320,4 +356,12 @@ Controls live in the viewer footer when one is provided through context.
+   {#if !viewerZoomControls}
+     <ImageZoomControls controls={zoomControls} />
+   {/if}
++  {#if toolbar}
++    <div
++      {@attach placeToolbar}
++      class="flex shrink-0 items-center gap-1 bg-background p-1 text-xs text-text"
++    >
++      {@render toolbar()}
++    </div>
++  {/if}
  </div>
 diff --git a/apps/frontend/src/routes/chat/modals/AttachmentViewerModal.svelte b/apps/frontend/src/routes/chat/modals/AttachmentViewerModal.svelte
-index 478668540..366f4b7d6 100644
+index a05560e0e..19fbd5836 100644
 --- a/apps/frontend/src/routes/chat/modals/AttachmentViewerModal.svelte
 +++ b/apps/frontend/src/routes/chat/modals/AttachmentViewerModal.svelte
 @@ -23,6 +23,11 @@ media. HTML consent is never stored in history or carried to another selection.
@@ -1168,7 +1196,7 @@ index 478668540..366f4b7d6 100644
  
    let { modal, onclose }: { modal: AttachmentViewerModalState; onclose: () => void } = $props();
    let index = $state(untrack(() => Math.max(0, Math.min(modal.index, modal.items.length - 1))));
-@@ -67,6 +72,58 @@ media. HTML consent is never stored in history or carried to another selection.
+@@ -70,6 +75,58 @@ media. HTML consent is never stored in history or carried to another selection.
      };
    });
  
@@ -1227,7 +1255,7 @@ index 478668540..366f4b7d6 100644
    function current(target: AttachmentViewerModalState, selected: number) {
      return active && modal === target && page.state.modal === target && generation === selected;
    }
-@@ -252,6 +309,8 @@ media. HTML consent is never stored in history or carried to another selection.
+@@ -271,6 +328,8 @@ media. HTML consent is never stored in history or carried to another selection.
    }
  </script>
  
@@ -1236,7 +1264,7 @@ index 478668540..366f4b7d6 100644
  <AttachmentModal
    filename={item.filename}
    contentType={item.contentType}
-@@ -288,6 +347,57 @@ media. HTML consent is never stored in history or carried to another selection.
+@@ -309,6 +368,57 @@ media. HTML consent is never stored in history or carried to another selection.
          void showPreview();
        }}
        onerror={recoverMedia}
@@ -1352,7 +1380,7 @@ index 000000000..ef65dd4ad
 +	}
 +}
 diff --git a/cli/internal/core/messages.go b/cli/internal/core/messages.go
-index 857d84728..0a8f5e7aa 100644
+index dd1b54e9c..7044390ae 100644
 --- a/cli/internal/core/messages.go
 +++ b/cli/internal/core/messages.go
 @@ -919,7 +919,8 @@ func (c *ChattoCore) PostMessage(ctx context.Context, kind RoomKind, room_id, us
@@ -1366,5 +1394,5 @@ index 857d84728..0a8f5e7aa 100644
  		if err != nil {
  			c.logger.Warn("Failed to get thread root event",
 -- 
-2.56.0
+2.56.1
 

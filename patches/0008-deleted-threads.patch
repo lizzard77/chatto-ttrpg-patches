@@ -13,10 +13,10 @@ have no replies left, as "Message deleted". The page now omits them.
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/apps/frontend/src/routes/chat/[serverId]/threads/+page.svelte b/apps/frontend/src/routes/chat/[serverId]/threads/+page.svelte
-index aa7492e78..3f6e99b26 100644
+index 9aea19007..a450ba084 100644
 --- a/apps/frontend/src/routes/chat/[serverId]/threads/+page.svelte
 +++ b/apps/frontend/src/routes/chat/[serverId]/threads/+page.svelte
-@@ -175,10 +175,17 @@
+@@ -174,10 +174,17 @@
    );
    const hasMore = $derived(threadsQuery.hasNextPage);
  
@@ -36,5 +36,5 @@ index aa7492e78..3f6e99b26 100644
    const dateSections = $derived.by(() => {
      const sections = groupByActivityDay(
 -- 
-2.56.0
+2.56.1
 
