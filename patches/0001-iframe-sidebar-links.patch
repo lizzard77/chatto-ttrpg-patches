@@ -185,7 +185,7 @@ index 000000000..068ff7ad0
 +}
 diff --git a/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 new file mode 100644
-index 000000000..ca3d0b628
+index 000000000..2155bcccd
 --- /dev/null
 +++ b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 @@ -0,0 +1,66 @@
@@ -221,7 +221,7 @@ index 000000000..ca3d0b628
 +
 +<PageTitle title={link?.label ?? m('room.management.embed_not_found')} />
 +
-+<div class="pane-page">
++<div class="pane-page" style="--pane-header-max-width: none">
 +  <PaneHeader title={link?.label ?? ''}>
 +    {#snippet actions()}
 +      {#if target?.valid}
