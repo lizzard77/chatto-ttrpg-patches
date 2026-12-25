@@ -122,6 +122,10 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   rolls of the room there. Code in `apps/frontend/src/lib/diceTray/` and
   `lib/components/composer/ComposerDiceTray.svelte`. Frontend only, independent of 0002.
 
+- `0009-source-link.patch` – the About dialog links this repository as the source of the modified version
+  (AGPL-3.0, section 13). If you run your own fork, change the URL in `AboutChattoModal.svelte`.
+  Frontend only, strings in en-GB and de-DE.
+
 ### Dice marker (bot ↔ frontend interface)
 
 The only coupling between a dice bot and the renderer is this text format in the message body:

@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Phil Reif <pr@sambal.net>
+Date: Fri, 25 Dec 2026 20:59:55 +0100
+Subject: [PATCH] feat(frontend): link the source of the modified version in
+ the about dialog
+
+---
+ apps/frontend/messages/de-DE/ui.json                     | 3 ++-
+ apps/frontend/messages/en-GB/ui.json                     | 3 ++-
+ .../src/routes/chat/modals/AboutChattoModal.svelte       | 9 +++++++++
+ 3 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/apps/frontend/messages/de-DE/ui.json b/apps/frontend/messages/de-DE/ui.json
+index 85b32a64f..6a4dab738 100644
+--- a/apps/frontend/messages/de-DE/ui.json
++++ b/apps/frontend/messages/de-DE/ui.json
+@@ -29,7 +29,8 @@
+     },
+     "tooltip": {
+       "more_information": "Mehr Informationen",
+-      "about": "Über {subject}"
++      "about": "Über {subject}",
++      "modified_source": "Quellcode dieser angepassten Version (AGPL-3.0)"
+     },
+     "easter_egg": {
+       "fire": "Einen bereiten Laser auf Chatto abfeuern",
+diff --git a/apps/frontend/messages/en-GB/ui.json b/apps/frontend/messages/en-GB/ui.json
+index 3101b6362..26bb5c767 100644
+--- a/apps/frontend/messages/en-GB/ui.json
++++ b/apps/frontend/messages/en-GB/ui.json
+@@ -29,7 +29,8 @@
+     },
+     "tooltip": {
+       "more_information": "More information",
+-      "about": "About {subject}"
++      "about": "About {subject}",
++      "modified_source": "Source code of this modified version (AGPL-3.0)"
+     },
+     "easter_egg": {
+       "fire": "Fire a ready laser at Chatto",
+diff --git a/apps/frontend/src/routes/chat/modals/AboutChattoModal.svelte b/apps/frontend/src/routes/chat/modals/AboutChattoModal.svelte
+index e9e881566..3362c6b6a 100644
+--- a/apps/frontend/src/routes/chat/modals/AboutChattoModal.svelte
++++ b/apps/frontend/src/routes/chat/modals/AboutChattoModal.svelte
+@@ -56,5 +56,14 @@
+         <span class="iconify icon-[mdi--open-in-new] text-sm" aria-hidden="true"></span>
+       </a>
+     </div>
++
++    <a
++      href="https://github.com/lizzard77/chatto-ttrpg-patches"
++      target="_blank"
++      rel="noopener noreferrer"
++      class="text-center link"
++    >
++      {m('ui.tooltip.modified_source')}
++    </a>
+   </div>
+ </Dialog>
+-- 
+2.98.0
+
