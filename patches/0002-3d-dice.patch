@@ -1520,5 +1520,5 @@ index e725b360a..34a2b923b 100644
      const actorId = projectionEvent.event?.actorId;
      if (actorId) typingIndicator.removeTypingUser(actorId);
 -- 
-2.56.1
+2.98.0
 

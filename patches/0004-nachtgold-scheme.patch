@@ -11,15 +11,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  apps/frontend/messages/de-DE/settings.json    | 13 ++++-
  apps/frontend/messages/en-GB/settings.json    | 13 ++++-
- apps/frontend/src/app.html                    |  6 ++-
- apps/frontend/src/appHtml.spec.ts             |  5 +-
+ apps/frontend/src/app.html                    | 54 ++++++++++++++++++-
+ apps/frontend/src/appHtml.spec.ts             | 47 +++++++++++++++-
  .../settings/AccentColorPicker.svelte         |  2 +-
  .../settings/AppAppearanceSettings.svelte     | 14 +++++
  .../lib/state/userPreferences.svelte.spec.ts  | 19 +++++++
- .../src/lib/state/userPreferences.svelte.ts   | 52 ++++++++++++++++++-
+ .../src/lib/state/userPreferences.svelte.ts   | 52 +++++++++++++++++-
  .../appearance.page.svelte.spec.ts            |  2 +-
  apps/frontend/src/styles/themes.css           | 17 +++++-
- 10 files changed, 130 insertions(+), 13 deletions(-)
+ 10 files changed, 220 insertions(+), 13 deletions(-)
 
 diff --git a/apps/frontend/messages/de-DE/settings.json b/apps/frontend/messages/de-DE/settings.json
 index 80955be89..906a208c4 100644
@@ -98,10 +98,65 @@ index 50d0369f0..52dce9236 100644
        "contrast": {
          "label": "Contrast",
 diff --git a/apps/frontend/src/app.html b/apps/frontend/src/app.html
-index eceb41e65..f2d75ad3b 100644
+index eceb41e65..78a2b03d0 100644
 --- a/apps/frontend/src/app.html
 +++ b/apps/frontend/src/app.html
-@@ -47,7 +47,8 @@
+@@ -13,6 +13,54 @@
+         const root = document.documentElement;
+         const mq = window.matchMedia('(prefers-color-scheme: dark)');
+ 
++        // Start every browser once in the Nachtgold scheme, also when it already has
++        // preferences. Later choices win because the marker stays. Keep the values
++        // aligned with colorSchemes.nachtgold in lib/state/userPreferences.svelte.ts.
++        function applyDefaultSchemeOnce() {
++          try {
++            if (localStorage.getItem('chatto:nachtgold-default')) return;
++            let saved = null;
++            try {
++              saved = JSON.parse(localStorage.getItem('chatto:preferences') ?? 'null');
++            } catch {
++              // Replace unreadable preferences.
++            }
++            localStorage.setItem(
++              'chatto:preferences',
++              JSON.stringify({
++                ...(saved && typeof saved === 'object' ? saved : {}),
++                displayTheme: 'dark',
++                accentColor: 'gold',
++                lightSurfaceTone: 'navy',
++                darkSurfaceTone: 'navy'
++              })
++            );
++            // Navy startup colours for the first visit; the app rewrites this record.
++            localStorage.setItem(
++              'chatto:loading-palette',
++              JSON.stringify({
++                light: {
++                  background: '#edf5fe',
++                  highlight: '#86a4c3',
++                  text: '#32577c',
++                  surface: '#dce9f6'
++                },
++                dark: {
++                  background: '#01182f',
++                  highlight: '#204264',
++                  text: '#c4d7ea',
++                  surface: '#092744'
++                },
++                tones: { light: 'navy', dark: 'navy' }
++              })
++            );
++            localStorage.setItem('chatto:nachtgold-default', '1');
++          } catch {
++            // Storage is unavailable: keep the built-in defaults.
++          }
++        }
++        applyDefaultSchemeOnce();
++
+         function storedPreferenceTheme() {
+           try {
+             const raw = localStorage.getItem('chatto:preferences');
+@@ -47,7 +95,8 @@
            'slate',
            'midnight',
            'mauve',
@@ -111,7 +166,7 @@ index eceb41e65..f2d75ad3b 100644
          ];
  
          // CSS selects the tone that matches the active theme.
-@@ -284,7 +285,8 @@
+@@ -284,7 +333,8 @@
              'orange',
              'pink',
              'violet',
@@ -122,10 +177,85 @@ index eceb41e65..f2d75ad3b 100644
              ? accent
              : 'cyan';
 diff --git a/apps/frontend/src/appHtml.spec.ts b/apps/frontend/src/appHtml.spec.ts
-index 2f8c30abf..857d69740 100644
+index 2f8c30abf..7df599679 100644
 --- a/apps/frontend/src/appHtml.spec.ts
 +++ b/apps/frontend/src/appHtml.spec.ts
-@@ -386,7 +386,7 @@ describe('app.html theme bootstrap', () => {
+@@ -63,6 +63,7 @@ function runThemeScript({
+   legacyStoredLocale,
+   browserLanguages,
+   protocol = 'https:',
++  firstVisit = false,
+   storage: extraStorage = {}
+ }: {
+   preferences?: unknown;
+@@ -73,11 +74,14 @@ function runThemeScript({
+   legacyStoredLocale?: string;
+   browserLanguages?: string[];
+   protocol?: string;
++  /** Leave out the marker that says the default scheme was applied before. */
++  firstVisit?: boolean;
+   storage?: Record<string, string>;
+ }) {
+   if (!themeScript) throw new Error('theme script not found');
+ 
+   const storage = new Map<string, string>(Object.entries(extraStorage));
++  if (!firstVisit) storage.set('chatto:nachtgold-default', '1');
+   if (preferences !== undefined) {
+     storage.set('chatto:preferences', JSON.stringify(preferences));
+   }
+@@ -150,6 +154,7 @@ function runThemeScript({
+   return {
+     root,
+     themeColor,
++    storage,
+     storedLocale: () => storage.get('chatto:locale'),
+     legacyStoredLocale: () => storage.get('PARAGLIDE_LOCALE'),
+     changeSystemTheme(systemTheme: 'light' | 'dark') {
+@@ -159,6 +164,43 @@ function runThemeScript({
+   };
+ }
+ 
++describe('app.html Nachtgold default', () => {
++  it.each([undefined, { displayTheme: 'light', accentColor: 'pink', composerEditor: 'visual' }])(
++    'applies the scheme once with preferences %j',
++    (preferences) => {
++      const { root, storage, themeColor } = runThemeScript({
++        preferences,
++        systemDark: false,
++        firstVisit: true
++      });
++      expect(root.dataset).toMatchObject({
++        theme: 'dark',
++        accent: 'gold',
++        lightTone: 'navy',
++        darkTone: 'navy'
++      });
++      expect(themeColor.content).toBe('#092744');
++      expect(JSON.parse(storage.get('chatto:preferences')!)).toEqual({
++        ...preferences,
++        displayTheme: 'dark',
++        accentColor: 'gold',
++        lightSurfaceTone: 'navy',
++        darkSurfaceTone: 'navy'
++      });
++      expect(storage.get('chatto:nachtgold-default')).toBe('1');
++    }
++  );
++
++  it('keeps a later choice', () => {
++    const { root } = runThemeScript({
++      preferences: { displayTheme: 'light', accentColor: 'pink' },
++      systemDark: true
++    });
++    expect(root.dataset.theme).toBe('light');
++    expect(root.dataset.accent).toBe('pink');
++  });
++});
++
+ describe('app.html animation preference bootstrap', () => {
+   it.each([
+     [undefined, false, 'automatic', 'full'],
+@@ -386,7 +428,7 @@ describe('app.html theme bootstrap', () => {
      expect(root.style.getPropertyValue('--depth-level')).toBe('50');
    });
  
@@ -134,7 +264,7 @@ index 2f8c30abf..857d69740 100644
      'restores the %s accent before the app starts',
      (accentColor) => {
        const { root } = runThemeScript({ preferences: { accentColor }, systemDark: true });
-@@ -407,7 +407,8 @@ describe('app.html theme bootstrap', () => {
+@@ -407,7 +449,8 @@ describe('app.html theme bootstrap', () => {
      'slate',
      'midnight',
      'mauve',
@@ -349,5 +479,5 @@ index 24ba56ace..d4a008a35 100644
 +  --tone-chroma: 0.075;
 +}
 -- 
-2.56.1
+2.98.0
 

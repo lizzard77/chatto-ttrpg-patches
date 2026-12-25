@@ -61,6 +61,9 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   iframe in the chat area (route `/chat/<server>/embed/<linkId>`) instead of a new tab. The flag is
   stored as the fragment `#chatto-embed` in the saved link URL, so the server needs no change. The
   embedded site must allow framing (no `X-Frame-Options: DENY`, a matching `frame-ancestors`).
+  Chatto sends the page its resolved colours so companion pages can match the active scheme:
+  `postMessage({ type: 'chatto-embed:theme', colorScheme, colors })` on load, after a theme change and
+  in reply to `{ type: 'chatto-embed:ready' }` (contract in `lib/navigation/embedTheme.ts`).
 
 - `0002-3d-dice.patch` – 3D dice for dice bots (Daggerheart and Savage Worlds). When a bot message with a dice marker link arrives
   live in the open room or thread, the dice tumble across the window; the 🎲 in the message replays
@@ -92,7 +95,8 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   (`oklch(50% 0.105 78)` / `oklch(83% 0.14 85)`), and a one-click preset under **Settings →
   Appearance → Theme customisation → Colour scheme** that sets the dark theme, the gold accent and the
   navy tone for both themes. The choice stays per browser like every appearance setting; Chatto has
-  no server-wide default. Frontend only, strings in en-GB and de-DE (as with 0001/0002). Upstream's
+  Every browser starts in Nachtgold once (new and existing users, marker
+  `chatto:nachtgold-default` in localStorage, set in `app.html`); later choices are kept. Frontend only, strings in en-GB and de-DE (as with 0001/0002). Upstream's
   appearance page spec expects 3 panels and already fails with 0002 (dice panel); 0004 adds none.
 
 - `0006-dice-tray.patch` – dice bar. A floating panel above the right edge of the composer: pick
