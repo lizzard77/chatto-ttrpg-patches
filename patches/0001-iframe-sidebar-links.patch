@@ -7,10 +7,10 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  apps/frontend/messages/de-DE/room.json        |  4 ++
  apps/frontend/messages/en-GB/room.json        |  4 ++
  apps/frontend/src/lib/RoomList.svelte         | 37 +++++++++--
- .../src/lib/navigation/sidebarLinkEmbed.ts    | 26 ++++++++
+ .../src/lib/navigation/sidebarLinkEmbed.ts    | 27 ++++++++
  .../[serverId]/embed/[linkId]/+page.svelte    | 66 +++++++++++++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte | 31 +++++++--
- 6 files changed, 157 insertions(+), 11 deletions(-)
+ 6 files changed, 158 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts
  create mode 100644 apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 
@@ -152,10 +152,10 @@ index ea9bbda7c..52f9dc132 100644
  {/if}
 diff --git a/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts b/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts
 new file mode 100644
-index 000000000..2b1f0f44a
+index 000000000..068ff7ad0
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,27 @@
 +// Sidebar links that open inside Chatto instead of a new tab.
 +//
 +// The server stores sidebar links as plain URLs, so the embed flag lives in a
@@ -178,8 +178,9 @@ index 000000000..2b1f0f44a
 +export function withSidebarLinkEmbed(url: string, embed: boolean): string {
 +  const base = stripSidebarLinkEmbed(url);
 +  if (!embed || !base) return base;
-+  // A URL with its own fragment cannot carry the flag without changing it.
-+  if (base.includes('#')) return base;
++  // Append the flag even when the URL has its own fragment (e.g. hash-routed
++  // SPAs like `#/London%201888/`). Chatto strips only the trailing suffix, so
++  // the original fragment stays intact for the iframe and "open in new tab".
 +  return `${base}${embedSuffix}`;
 +}
 diff --git a/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
@@ -340,5 +341,5 @@ index 2760c492e..17c645fc6 100644
  
  {#if deleteGroupConfirmDialogVisible && deleteGroupConfirm}
 -- 
-2.56.1
+2.98.0
 
