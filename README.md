@@ -117,12 +117,6 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   rolls of the room there. Code in `apps/frontend/src/lib/diceTray/` and
   `lib/components/composer/ComposerDiceTray.svelte`. Frontend only, independent of 0002.
 
-- `0008-deleted-threads.patch` – upstream bug fix. The Threads page listed followed threads whose
-  root is deleted and that have no replies left, as "Message deleted"; it now omits them. (The
-  room-timeline part – re-reading the reply count after a retraction – is fixed upstream since
-  0.5.0-beta.21, #3132.) One change in the Threads page. Reported upstream (2026-10-26); drop
-  the patch once upstream fixes it.
-
 ### Dice marker (bot ↔ frontend interface)
 
 The only coupling between a dice bot and the renderer is this text format in the message body:
