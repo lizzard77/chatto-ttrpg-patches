@@ -61,7 +61,7 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   iframe in the chat area (route `/chat/<server>/embed/<linkId>`) instead of a new tab. The flag is
   stored as the fragment `#chatto-embed` in the saved link URL, so the server needs no change. The
   embedded site must allow framing (no `X-Frame-Options: DENY`, a matching `frame-ancestors`).
-  Embedded pages may ask for camera and microphone and autoplay sound, so only embed sites you trust.
+  Embedded pages may ask for camera, microphone and speaker selection and autoplay sound, so only embed sites you trust.
   Chatto sends the page its resolved colours so companion pages can match the active scheme:
   `postMessage({ type: 'chatto-embed:theme', colorScheme, colors })` on load, after a theme change and
   in reply to `{ type: 'chatto-embed:ready' }` (contract in `lib/navigation/embedTheme.ts`).
