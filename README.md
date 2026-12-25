@@ -94,9 +94,10 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   a new surface tone **Navy** (hue 250, chroma 0.075), a new accent colour **Gold**
   (`oklch(50% 0.105 78)` / `oklch(83% 0.14 85)`), and a one-click preset under **Settings →
   Appearance → Theme customisation → Colour scheme** that sets the dark theme, the gold accent and the
-  navy tone for both themes. The choice stays per browser like every appearance setting; Chatto has
+  navy tone for both themes. The choice stays per browser like every appearance setting.
   Every browser starts in Nachtgold once (new and existing users, marker
-  `chatto:nachtgold-default` in localStorage, set in `app.html`); later choices are kept. Frontend only, strings in en-GB and de-DE (as with 0001/0002). Upstream's
+  `chatto:nachtgold-default` in localStorage, set in `app.html`); later choices are kept.
+  Frontend only, strings in en-GB and de-DE (as with 0001/0002). Upstream's
   appearance page spec expects 3 panels and already fails with 0002 (dice panel); 0004 adds none.
 
 - `0006-dice-tray.patch` – dice bar. A floating panel above the right edge of the composer: pick
