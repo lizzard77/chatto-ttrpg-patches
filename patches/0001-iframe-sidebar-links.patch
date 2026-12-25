@@ -4,14 +4,24 @@ Date: Sun, 27 Sep 2026 16:59:56 +0200
 Subject: [PATCH] Frontend: embed sidebar links in an iframe
 
 ---
- apps/frontend/messages/de-DE/room.json        |  4 +
- apps/frontend/messages/en-GB/room.json        |  4 +
- apps/frontend/src/lib/RoomList.svelte         | 37 ++++++--
- .../frontend/src/lib/navigation/embedTheme.ts | 85 +++++++++++++++++++
- .../src/lib/navigation/sidebarLinkEmbed.ts    | 27 ++++++
- .../[serverId]/embed/[linkId]/+page.svelte    | 70 +++++++++++++++
- .../manage/rooms/AdminRoomLayoutEditor.svelte | 31 +++++--
- 7 files changed, 247 insertions(+), 11 deletions(-)
+ apps/frontend/messages/de-DE/room.json        |   4 +
+ apps/frontend/messages/en-GB/room.json        |   4 +
+ apps/frontend/src/lib/RoomList.svelte         |  37 ++++++-
+ .../src/lib/components/EmbedFrameHost.svelte  |  61 +++++++++++
+ .../components/voice/EmbedCallControls.svelte |  46 ++++++++
+ .../src/lib/navigation/embedFrames.spec.ts    |  54 +++++++++
+ .../src/lib/navigation/embedFrames.svelte.ts  |  57 ++++++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 103 ++++++++++++++++++
+ .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++++
+ apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
+ apps/frontend/src/routes/+layout.svelte       |   2 +
+ .../[serverId]/embed/[linkId]/+page.svelte    |  75 +++++++++++++
+ .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++++-
+ 13 files changed, 493 insertions(+), 11 deletions(-)
+ create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
+ create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
+ create mode 100644 apps/frontend/src/lib/navigation/embedFrames.spec.ts
+ create mode 100644 apps/frontend/src/lib/navigation/embedFrames.svelte.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedTheme.ts
  create mode 100644 apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts
  create mode 100644 apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
@@ -152,12 +162,254 @@ index ea9bbda7c..52f9dc132 100644
      </FormDialogModule.default>
    {/await}
  {/if}
+diff --git a/apps/frontend/src/lib/components/EmbedFrameHost.svelte b/apps/frontend/src/lib/components/EmbedFrameHost.svelte
+new file mode 100644
+index 000000000..c8c2009dd
+--- /dev/null
++++ b/apps/frontend/src/lib/components/EmbedFrameHost.svelte
+@@ -0,0 +1,61 @@
++<!-- @component
++Hosts the iframes of embedded sidebar pages above the content pane, aligned with
++the placeholder of the open embed route. Keeping them here lets a page with a
++running call survive navigation. Sidebars, dialogs, and menus stay on top.
++-->
++<script lang="ts">
++  import { page } from '$app/state';
++  import { serverRegistry } from '$lib/client';
++  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
++  import { syncEmbedTheme, watchEmbedCall } from '$lib/navigation/embedTheme';
++
++  let host: HTMLDivElement;
++  let rect = $state.raw({ left: 0, top: 0, width: 0, height: 0 });
++
++  // A page must not outlive the registration of its server.
++  const frames = $derived(
++    embedFrames.frames.filter((frame) => serverRegistry.getServer(frame.serverId))
++  );
++
++  $effect.pre(() => {
++    const node = embedFrames.slot?.node;
++    if (!node || !host) return;
++    const update = () => {
++      const outer = host.getBoundingClientRect();
++      const inner = node.getBoundingClientRect();
++      rect = {
++        left: inner.left - outer.left,
++        top: inner.top - outer.top,
++        width: inner.width,
++        height: inner.height
++      };
++    };
++    const observer = new ResizeObserver(update);
++    observer.observe(host);
++    observer.observe(node);
++    update();
++    return () => observer.disconnect();
++  });
++</script>
++
++<div bind:this={host} class="pointer-events-none absolute inset-0 z-1 overflow-hidden">
++  {#each frames as frame (frame.id)}
++    {@const visible = embedFrames.slot?.id === frame.id}
++    {@const origin = new URL(frame.href, page.url).origin}
++    <iframe
++      src={frame.href}
++      title={frame.label}
++      {@attach syncEmbedTheme(origin)}
++      {@attach watchEmbedCall(origin, (active) => embedFrames.setCall(frame.id, active))}
++      class={['absolute border-0 bg-background', visible ? 'pointer-events-auto' : 'invisible']}
++      style:left="{rect.left}px"
++      style:top="{rect.top}px"
++      style:width="{rect.width}px"
++      style:height="{rect.height}px"
++      inert={!visible}
++      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
++      referrerpolicy="strict-origin-when-cross-origin"
++      allow="clipboard-write; fullscreen; camera; microphone; speaker-selection; autoplay"
++    ></iframe>
++  {/each}
++</div>
+diff --git a/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte b/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
+new file mode 100644
+index 000000000..585ca1c8c
+--- /dev/null
++++ b/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
+@@ -0,0 +1,46 @@
++<!-- @component
++Calls of embedded pages that keep running after the user navigated away. Each
++one names its page, opens it again, or ends the call by closing the page.
++-->
++<script lang="ts">
++  import { goto } from '$app/navigation';
++  import { m } from '$lib/i18n/messages';
++  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
++  import { PillButtonGroup } from '$lib/ui';
++  import VoiceCallControlButton from './VoiceCallControlButton.svelte';
++</script>
++
++{#each embedFrames.background as frame (frame.id)}
++  {@const openLabel = m('voice.open_call_room', { room: frame.label })}
++  <div class="shrink-0 app-call-frame">
++    <PillButtonGroup
++      class="app-call-bar"
++      label={m('common.current_call')}
++      testId="app-header-embed-call"
++    >
++      <button
++        type="button"
++        class="pill-button"
++        data-call-room
++        title={openLabel}
++        aria-label={openLabel}
++        data-testid="app-header-embed-call-link"
++        onclick={() => {
++          // eslint-disable-next-line svelte/no-navigation-without-resolve -- stored from the resolved route
++          void goto(frame.path);
++        }}
++      >
++        <span class="size-2 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
++        <bdi class="min-w-0 truncate text-text max-sm:hidden">{frame.label}</bdi>
++      </button>
++      <VoiceCallControlButton
++        class="pill-button"
++        iconClass="text-lg text-danger rotate-135"
++        label={m('voice.leave')}
++        testId="app-header-embed-call-leave"
++        icon="icon-[uil--phone]"
++        onclick={() => embedFrames.stop(frame.id)}
++      />
++    </PillButtonGroup>
++  </div>
++{/each}
+diff --git a/apps/frontend/src/lib/navigation/embedFrames.spec.ts b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
+new file mode 100644
+index 000000000..fe79bb3ec
+--- /dev/null
++++ b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
+@@ -0,0 +1,54 @@
++import { beforeEach, describe, expect, it } from 'vitest';
++import { EmbedFrames, type EmbedFrame } from './embedFrames.svelte';
++
++const frame = (id: string): EmbedFrame => ({
++  id,
++  serverId: 's',
++  href: '/',
++  path: `/${id}`,
++  label: id
++});
++const node = () => ({}) as HTMLElement;
++
++describe('EmbedFrames', () => {
++  let embeds: EmbedFrames;
++  const ids = () => embeds.frames.map((f) => f.id);
++  beforeEach(() => (embeds = new EmbedFrames()));
++
++  it('drops a page without a call on navigation', () => {
++    embeds.show(frame('a'))(node())();
++    expect(ids()).toEqual([]);
++  });
++
++  it('keeps a page with a call and shows the same frame again', () => {
++    const leave = embeds.show(frame('a'))(node());
++    embeds.setCall('a', true);
++    expect(embeds.background).toEqual([]);
++    leave();
++    expect(embeds.background.map((f) => f.id)).toEqual(['a']);
++    embeds.show(frame('a'))(node());
++    expect(ids()).toEqual(['a']);
++    expect(embeds.background).toEqual([]);
++  });
++
++  it('drops a background page when its call ends, but not the visible page', () => {
++    const leave = embeds.show(frame('a'))(node());
++    embeds.setCall('a', true);
++    embeds.setCall('a', false);
++    expect(ids()).toEqual(['a']);
++    embeds.setCall('a', true);
++    leave();
++    embeds.setCall('a', false);
++    expect(ids()).toEqual([]);
++  });
++
++  it('stops a background page on request', () => {
++    const leave = embeds.show(frame('a'))(node());
++    embeds.setCall('a', true);
++    leave();
++    embeds.show(frame('b'))(node());
++    embeds.stop('a');
++    expect(ids()).toEqual(['b']);
++    expect(embeds.background).toEqual([]);
++  });
++});
+diff --git a/apps/frontend/src/lib/navigation/embedFrames.svelte.ts b/apps/frontend/src/lib/navigation/embedFrames.svelte.ts
+new file mode 100644
+index 000000000..3df08f4f0
+--- /dev/null
++++ b/apps/frontend/src/lib/navigation/embedFrames.svelte.ts
+@@ -0,0 +1,57 @@
++import { untrack } from 'svelte';
++
++/** An embedded sidebar page. Its iframe lives in the app shell, not in the route. */
++export interface EmbedFrame {
++  /** Identity of server, link, and target; a changed target loads a new page. */
++  id: string;
++  serverId: string;
++  href: string;
++  /** Chatto route that shows the page. */
++  path: string;
++  label: string;
++}
++
++/**
++ * Embedded pages, owned by the app shell because an iframe reloads whenever it
++ * leaves the DOM. A page normally ends when the user navigates away. While it
++ * reports a call (see `embedTheme.ts` for the messages), it keeps running
++ * hidden until the user returns, the call ends, or the user stops it from the
++ * app header.
++ */
++export class EmbedFrames {
++  frames = $state<EmbedFrame[]>([]);
++  /** Page placeholder that the visible frame covers. */
++  slot = $state.raw<{ id: string; node: HTMLElement } | null>(null);
++  #calls = $state<Record<string, boolean>>({});
++
++  /** Pages with a call that the user has navigated away from. */
++  background = $derived(this.frames.filter((f) => f.id !== this.slot?.id && this.#calls[f.id]));
++
++  /** Attachment for the page placeholder: shows the frame there while it is mounted. */
++  show(frame: EmbedFrame) {
++    return (node: HTMLElement) => {
++      untrack(() => {
++        if (!this.frames.some((f) => f.id === frame.id)) this.frames.push(frame);
++        this.slot = { id: frame.id, node };
++      });
++      return () =>
++        untrack(() => {
++          if (this.slot?.node === node) this.slot = null;
++          if (!this.#calls[frame.id]) this.stop(frame.id);
++        });
++    };
++  }
++
++  setCall(id: string, active: boolean) {
++    this.#calls[id] = active;
++    if (!active && this.slot?.id !== id) this.stop(id);
++  }
++
++  /** Remove the page, which also ends its call. */
++  stop(id: string) {
++    this.frames = this.frames.filter((f) => f.id !== id);
++    delete this.#calls[id];
++  }
++}
++
++export const embedFrames = new EmbedFrames();
 diff --git a/apps/frontend/src/lib/navigation/embedTheme.ts b/apps/frontend/src/lib/navigation/embedTheme.ts
 new file mode 100644
-index 000000000..4161c9358
+index 000000000..1ebe2526f
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedTheme.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,103 @@
 +// Tells an embedded page which colours Chatto uses, so companion pages can
 +// match the active theme, accent, tone, and contrast.
 +//
@@ -165,11 +417,15 @@ index 000000000..4161c9358
 +//   page → Chatto  { type: 'chatto-embed:ready' }
 +//   Chatto → page  { type: 'chatto-embed:theme', colorScheme: 'light' | 'dark',
 +//                    colors: { background, surface, …: CSS colour } }
++//   page → Chatto  { type: 'chatto-embed:call', active: boolean }
 +// Chatto sends the theme when the page loads, when it reports ready, and after
-+// every theme change. Pages that do not know the messages ignore them.
++// every theme change. While a page reports an active call, Chatto keeps it
++// running when the user navigates away. Pages that do not know the messages
++// ignore them.
 +
 +export const EMBED_READY = 'chatto-embed:ready';
 +export const EMBED_THEME = 'chatto-embed:theme';
++export const EMBED_CALL = 'chatto-embed:call';
 +
 +const tokens = {
 +  background: '--color-background',
@@ -243,6 +499,20 @@ index 000000000..4161c9358
 +    };
 +  };
 +}
++
++/** Attachment for the iframe: reports whether the embedded page at `origin` has an active call. */
++export function watchEmbedCall(origin: string, onchange: (active: boolean) => void) {
++  return (frame: HTMLIFrameElement) => {
++    const onMessage = (event: MessageEvent) => {
++      if (event.source !== frame.contentWindow || event.origin !== origin) return;
++      // A page that starts (again) has no call yet.
++      if (event.data?.type === EMBED_READY) onchange(false);
++      if (event.data?.type === EMBED_CALL) onchange(event.data.active === true);
++    };
++    window.addEventListener('message', onMessage);
++    return () => window.removeEventListener('message', onMessage);
++  };
++}
 diff --git a/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts b/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts
 new file mode 100644
 index 000000000..068ff7ad0
@@ -276,17 +546,58 @@ index 000000000..068ff7ad0
 +  // the original fragment stays intact for the iframe and "open in new tab".
 +  return `${base}${embedSuffix}`;
 +}
+diff --git a/apps/frontend/src/lib/ui/AppHeader.svelte b/apps/frontend/src/lib/ui/AppHeader.svelte
+index d692a7e8b..443de1081 100644
+--- a/apps/frontend/src/lib/ui/AppHeader.svelte
++++ b/apps/frontend/src/lib/ui/AppHeader.svelte
+@@ -11,6 +11,7 @@
+   import { version } from '$app/environment';
+   import { sidebarNav, quickSwitcher } from '$lib/state/globals.svelte';
+   import { m } from '$lib/i18n/messages';
++  import EmbedCallControls from '$lib/components/voice/EmbedCallControls.svelte';
+   import UnreadDot from '$lib/ui/UnreadDot.svelte';
+   import MotdContent from '$lib/ui/MotdContent.svelte';
+   import { SERVER_SETTINGS_ROOT_ROUTE } from '$lib/navigation/settingsRoutes';
+@@ -195,6 +196,8 @@
+     </div>
+   {/if}
+ 
++  <EmbedCallControls />
++
+   <!-- MOTD -->
+   {#if motd}
+     <MotdContent {motd} onclick={() => pushState('', { modal: { type: 'motd', motd } })} />
+diff --git a/apps/frontend/src/routes/+layout.svelte b/apps/frontend/src/routes/+layout.svelte
+index 1fe26e46c..c1612bf5f 100644
+--- a/apps/frontend/src/routes/+layout.svelte
++++ b/apps/frontend/src/routes/+layout.svelte
+@@ -40,6 +40,7 @@
+   import ServerRuntimeCoordinator from '$lib/state/server/ServerRuntimeCoordinator.svelte';
+   import { ToastContainer } from '$lib/ui/toast';
+   import { AppHeader, Frame } from '$lib/ui';
++  import EmbedFrameHost from '$lib/components/EmbedFrameHost.svelte';
+   import AppCallControls from '$lib/components/voice/AppCallControls.svelte';
+   import '../app.css';
+   import { desktopUpdates } from '$lib/desktop/updates.svelte';
+@@ -217,6 +218,7 @@
+       <MobileSidebarChrome>
+         {@render children?.()}
+       </MobileSidebarChrome>
++      <EmbedFrameHost />
+     </Frame>
+   </div>
+ {/if}
 diff --git a/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 new file mode 100644
-index 000000000..e536e81e3
+index 000000000..f2d2fdf50
 --- /dev/null
 +++ b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,75 @@
 +<script lang="ts">
 +  import { page } from '$app/state';
 +  import { m } from '$lib/i18n/messages';
 +  import { sidebarLinkTarget } from '$lib/navigation/sidebarLinkTarget';
-+  import { syncEmbedTheme } from '$lib/navigation/embedTheme';
++  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
 +  import { stripSidebarLinkEmbed } from '$lib/navigation/sidebarLinkEmbed';
 +  import { serverRegistry } from '$lib/client';
 +  import { useServerScope } from '$lib/state/server/scope.svelte';
@@ -310,6 +621,9 @@ index 000000000..e536e81e3
 +
 +  const target = $derived(
 +    link ? sidebarLinkTarget(stripSidebarLinkEmbed(link.url), serverBaseURL) : null
++  );
++  const frameId = $derived(
++    `${serverScope.serverId}/${page.params.linkId}/${target?.valid ? target.href : ''}`
 +  );
 +</script>
 +
@@ -337,16 +651,18 @@ index 000000000..e536e81e3
 +  </PaneHeader>
 +
 +  {#if target?.valid}
-+    {#key target.href}
-+      <iframe
-+        src={target.href}
-+        title={link?.label}
-+        {@attach syncEmbedTheme(new URL(target.href, page.url).origin)}
-+        class="min-h-0 w-full flex-1 border-0 bg-background"
-+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
-+        referrerpolicy="strict-origin-when-cross-origin"
-+        allow="clipboard-write; fullscreen; camera; microphone; speaker-selection; autoplay"
-+      ></iframe>
++    <!-- The iframe itself lives in EmbedFrameHost, which covers this placeholder. -->
++    {#key frameId}
++      <div
++        class="min-h-0 w-full flex-1"
++        {@attach embedFrames.show({
++          id: frameId,
++          serverId: serverScope.serverId,
++          href: target.href,
++          path: page.url.pathname,
++          label: link?.label ?? ''
++        })}
++      ></div>
 +    {/key}
 +  {:else if navigation.roomGroups.length > 0}
 +    <EmptyState title={m('room.management.embed_not_found')} />

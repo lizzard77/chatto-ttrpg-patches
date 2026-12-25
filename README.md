@@ -65,6 +65,8 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   Chatto sends the page its resolved colours so companion pages can match the active scheme:
   `postMessage({ type: 'chatto-embed:theme', colorScheme, colors })` on load, after a theme change and
   in reply to `{ type: 'chatto-embed:ready' }` (contract in `lib/navigation/embedTheme.ts`).
+  A page that reports `{ type: 'chatto-embed:call', active: true }` keeps running hidden when the user navigates
+  away. The app header then shows it with a button to end it.
 
 - `0002-3d-dice.patch` – 3D dice for dice bots (Daggerheart and Savage Worlds). When a bot message with a dice marker link arrives
   live in the open room or thread, the dice tumble across the window; the 🎲 in the message replays

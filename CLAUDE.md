@@ -38,7 +38,7 @@ Known expected failures with the patches applied: upstream's `catalogs.spec.ts` 
 
 ## Patches (summary — details in README.md)
 
-- `0001-iframe-sidebar-links` — sidebar links flagged via URL fragment `#chatto-embed` open in an iframe at `/chat/<server>/embed/<linkId>`; the page receives Chatto's active colours via `postMessage` (`embedTheme.ts`; used by the gallery sidecar). Frontend only.
+- `0001-iframe-sidebar-links` — sidebar links flagged via URL fragment `#chatto-embed` open in an iframe at `/chat/<server>/embed/<linkId>`; the page receives Chatto's active colours via `postMessage` (`embedTheme.ts`; used by the gallery sidecar). The iframes live in the app shell (`EmbedFrameHost`, `embedFrames.svelte.ts`), so a page that reports a call survives navigation. Frontend only.
 - `0002-3d-dice` — dependency-free WebGL dice renderer in `apps/frontend/src/lib/dice/`, lazy-loaded, triggered by dice marker links in bot messages (the room pane also throws the rolls of its threads, e.g. the dice thread).
 - `0003-image-annotations` — pins/highlighter on images, each annotation stored as a thread reply with a hidden marker link. Server part: `cli/internal/core/image_annotations.go` + one line in `messages.go`: "quiet" thread replies don't auto-follow the thread — annotation replies, dice bot replies (`#chatto-dice…` markers) and `!…` bot commands, so dice threads cause no notifications unless someone follows them on purpose.
 - `0004-nachtgold-scheme` — "Nachtgold" colour scheme: surface tone `navy`, accent `gold`, and a `colorSchemes.nachtgold` preset in `userPreferences.svelte.ts` shown in App Preferences → Appearance; `app.html` applies it once per browser as the default. Frontend only.
