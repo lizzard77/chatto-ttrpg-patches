@@ -69,7 +69,7 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   away. The app header then shows it with a button to end it.
   The sidebar link shows an animated speaker during the call. Pages that send nothing behave as before.
 
-- `0002-3d-dice.patch` – 3D dice for dice bots (Daggerheart and Savage Worlds). When a bot message with a dice marker link arrives
+- `0002-3d-dice.patch` – 3D dice for dice bots (Daggerheart, Savage Worlds, D&D). When a bot message with a dice marker link arrives
   live in the open room or thread, the dice tumble across the window; the 🎲 in the message replays
   the roll. Per device under **Settings → Appearance → 3D dice**: *All rolls*, *Only my rolls* or
   *Off* (off by default with "reduce motion"). Own dependency-free WebGL renderer, loaded on the
@@ -105,13 +105,13 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   appearance page spec expects 3 panels and already fails with 0002 (dice panel); 0004 adds none.
 
 - `0006-dice-tray.patch` – dice bar. A floating panel above the right edge of the composer: pick
-  d4–d100 (a badge counts each die), −1/+1, in Daggerheart rooms **Advantage**/**Disadvantage**,
-  in Savage Worlds rooms **Wild Die** (on for players, off once the viewer's own latest roll was a
+  d4–d100 (a badge counts each die), −1/+1, in Daggerheart and D&D rooms **Advantage**/**Disadvantage**
+  (in D&D only for a single d20 or a bare modifier), in Savage Worlds rooms **Wild Die** (on for players, off once the viewer's own latest roll was a
   GM roll; only for a single die → `!r wild d8` / `!r extra d8`) and **Damage** (`!r dmg …`). The
-  room's system comes from a pinned message with the system marker (the bot pins one on its system
-  command). The panel shows only in rooms with such a pin and in a direct message with the bot
-  account `pantheon` (DMs have no pins; there the system is the one the bot last reported, `dh`
-  before that). The panel shows the command; **Send** puts it into an empty composer and sends it, or
+  room's system comes from a pinned message with the system marker, which the room's dice bot pins on
+  its first roll. The panel shows only in rooms with such a pin and in a direct message with a dice bot
+  (DMs have no pins). There is one bot account per system: `themis` (Daggerheart), `pantheon` (Savage
+  Worlds), `tyche` (D&D 5e); see `DICE_BOTS` in `diceTray.svelte.ts`. The panel shows the command; **Send** puts it into an empty composer and sends it, or
   posts it directly when the composer has other text. After any sent `!r`/`!roll` – clicked or
   typed – the panel shows the bot's answer to it: the total, the outcome next to it (Daggerheart
   (H)/(F)/(!), Savage Worlds 👍 plus a green arrow per raise, 👎, 👎! for a critical failure), the dice
@@ -122,8 +122,8 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   room (device-local, shown by default). While it is hidden, a small card above the room composer
   shows the latest result; a viewer whose own latest roll was a GM roll (`;gm=1`) sees the latest
   result per player instead. Results come from live events, thread replies included, and from the
-  known dice thread on open; the dice bot sets up the thread with `!dice` in a thread and moves all
-  rolls of the room there. Code in `apps/frontend/src/lib/diceTray/` and
+  known dice thread on open; the thread of the pinned message collects all rolls of the room, `!dice` in
+  another thread moves them there. Code in `apps/frontend/src/lib/diceTray/` and
   `lib/components/composer/ComposerDiceTray.svelte`. Frontend only, independent of 0002.
 
 - `0009-source-link.patch` – the About dialog links this repository as the source of the modified version
@@ -150,17 +150,16 @@ The only coupling between a dice bot and the renderer is this text format in the
   failure), `fail`, `ok` (success), `r1`…`r9` (success with raises). Parameters may come in any order.
 - `;gm=1` (optional): the roll was made in the bot's GM mode (the dice tray shows GMs the latest roll
   per player).
-- `;sys=<system>` (optional): the bot's dice system of the room, `dh`, `swade` or `raw`, only once it
-  was set in the room; the dice tray offers the duality roll only for `dh`. Other `;<name>=<value>` parameters are ignored, so bots can add parameters safely.
+- `;sys=<system>` (optional): the bot's dice system: `dh`, `swade` or `dnd`. Informational; the renderer ignores
+  it. Other `;<name>=<value>` parameters are ignored too, so bots can add parameters safely.
 
 A reply to a roll command without dice (an error such as "too many dice", or a hint) carries an
 invisible note marker instead: `[\u200b](#chatto-dice-note:by=<userId>)` (the link text is a
 zero-width space, so no client shows it; it may carry `;sys=` too). The dice tray (0006) shows such a
-note to the roller only. A reply to the bot's system command carries
-`[\u200b](#chatto-dice-system:<system>)`. In a channel the bot pins that message and makes it the
-room's collection thread; the tray reads the room's system from the pin, and offers the dice bar only
-where such a pin exists (or in the DM with the bot).
-Likewise a reply to the bot's mode commands (`!gm`, `!player`, `!mode`) carries
+note to the roller only. In a channel the bot pins a message with
+`[\u200b](#chatto-dice-system:<system>)` and collects the rolls in its thread; the tray reads the room's
+system from the pin, and offers the dice bar only where such a pin exists (or in the DM with a dice bot).
+A reply to the bot's mode commands (`!gm`, `!player`) carries
 `[\u200b](#chatto-dice-mode:by=<userId>;gm=0|1)`, so the tray switches between GM and player view
 (and the Wild Die default) at once; otherwise it learns the mode from the viewer's newest own roll.
 - `kind`: `hope`, `fear` (Daggerheart duality dice, gold/violet and labelled; together they produce
