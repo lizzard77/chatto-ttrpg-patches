@@ -11,14 +11,14 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  .../components/voice/EmbedCallControls.svelte |  46 ++++++++
  .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++++++
  .../src/lib/navigation/embedFrames.spec.ts    |  65 +++++++++++
- .../src/lib/navigation/embedFrames.svelte.ts  |  62 +++++++++++
+ .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++++++++
  .../frontend/src/lib/navigation/embedTheme.ts | 103 ++++++++++++++++++
  .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   2 +
  .../[serverId]/embed/[linkId]/+page.svelte    |  75 +++++++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++++-
- 14 files changed, 561 insertions(+), 11 deletions(-)
+ 14 files changed, 566 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte
@@ -350,7 +350,7 @@ index 000000000..bf2c4eb4f
 +</style>
 diff --git a/apps/frontend/src/lib/navigation/embedFrames.spec.ts b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
 new file mode 100644
-index 000000000..aed005c37
+index 000000000..c01fbfd32
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
 @@ -0,0 +1,65 @@
@@ -372,23 +372,23 @@ index 000000000..aed005c37
 +  beforeEach(() => (embeds = new EmbedFrames()));
 +
 +  it('drops a page without a call on navigation', () => {
-+    embeds.show(frame('a'))(node())();
++    embeds.show(() => frame('a'))(node())();
 +    expect(ids()).toEqual([]);
 +  });
 +
 +  it('keeps a page with a call and shows the same frame again', () => {
-+    const leave = embeds.show(frame('a'))(node());
++    const leave = embeds.show(() => frame('a'))(node());
 +    embeds.setCall('a', true);
 +    expect(embeds.background).toEqual([]);
 +    leave();
 +    expect(embeds.background.map((f) => f.id)).toEqual(['a']);
-+    embeds.show(frame('a'))(node());
++    embeds.show(() => frame('a'))(node());
 +    expect(ids()).toEqual(['a']);
 +    expect(embeds.background).toEqual([]);
 +  });
 +
 +  it('drops a background page when its call ends, but not the visible page', () => {
-+    const leave = embeds.show(frame('a'))(node());
++    const leave = embeds.show(() => frame('a'))(node());
 +    embeds.setCall('a', true);
 +    embeds.setCall('a', false);
 +    expect(ids()).toEqual(['a']);
@@ -399,17 +399,17 @@ index 000000000..aed005c37
 +  });
 +
 +  it('stops a background page on request', () => {
-+    const leave = embeds.show(frame('a'))(node());
++    const leave = embeds.show(() => frame('a'))(node());
 +    embeds.setCall('a', true);
 +    leave();
-+    embeds.show(frame('b'))(node());
++    embeds.show(() => frame('b'))(node());
 +    embeds.stop('a');
 +    expect(ids()).toEqual(['b']);
 +    expect(embeds.background).toEqual([]);
 +  });
 +
 +  it('reports the call of a link until it ends', () => {
-+    embeds.show(frame('s/link/https://a'))(node());
++    embeds.show(() => frame('s/link/https://a'))(node());
 +    expect(embeds.hasCall('s', 'link')).toBe(false);
 +    embeds.setCall('s/link/https://a', true);
 +    expect(embeds.hasCall('s', 'link')).toBe(true);
@@ -421,10 +421,10 @@ index 000000000..aed005c37
 +});
 diff --git a/apps/frontend/src/lib/navigation/embedFrames.svelte.ts b/apps/frontend/src/lib/navigation/embedFrames.svelte.ts
 new file mode 100644
-index 000000000..d048c4a35
+index 000000000..ada11bbec
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedFrames.svelte.ts
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,67 @@
 +import { untrack } from 'svelte';
 +
 +/** An embedded sidebar page. Its iframe lives in the app shell, not in the route. */
@@ -454,9 +454,14 @@ index 000000000..d048c4a35
 +  /** Pages with a call that the user has navigated away from. */
 +  background = $derived(this.frames.filter((f) => f.id !== this.slot?.id && this.#calls[f.id]));
 +
-+  /** Attachment for the page placeholder: shows the frame there while it is mounted. */
-+  show(frame: EmbedFrame) {
++  /**
++   * Attachment for the page placeholder: shows the frame there while it is mounted.
++   * `getFrame` is read untracked. Each sidebar refresh creates new link objects; if the
++   * attachment depended on them, it would run again and reload the embedded page.
++   */
++  show(getFrame: () => EmbedFrame) {
 +    return (node: HTMLElement) => {
++      const frame = untrack(getFrame);
 +      untrack(() => {
 +        if (!this.frames.some((f) => f.id === frame.id)) this.frames.push(frame);
 +        this.slot = { id: frame.id, node };
@@ -672,7 +677,7 @@ index 1fe26e46c..c1612bf5f 100644
  {/if}
 diff --git a/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 new file mode 100644
-index 000000000..f2d2fdf50
+index 000000000..866ac03ea
 --- /dev/null
 +++ b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 @@ -0,0 +1,75 @@
@@ -738,13 +743,13 @@ index 000000000..f2d2fdf50
 +    {#key frameId}
 +      <div
 +        class="min-h-0 w-full flex-1"
-+        {@attach embedFrames.show({
++        {@attach embedFrames.show(() => ({
 +          id: frameId,
 +          serverId: serverScope.serverId,
 +          href: target.href,
 +          path: page.url.pathname,
 +          label: link?.label ?? ''
-+        })}
++        }))}
 +      ></div>
 +    {/key}
 +  {:else if navigation.roomGroups.length > 0}
