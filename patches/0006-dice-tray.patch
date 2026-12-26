@@ -20,20 +20,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  apps/frontend/messages/de-DE/composer.json    |  36 ++
  apps/frontend/messages/en-GB/composer.json    |  36 ++
- .../composer/ComposerDiceTray.svelte          |  36 ++
- .../composer/ComposerToolbar.svelte           |  10 +-
- .../composer/MessageComposer.svelte           |  26 +-
+ .../composer/ComposerDiceTray.svelte          |  40 ++
+ .../composer/ComposerToolbar.svelte           |  13 +-
+ .../composer/MessageComposer.svelte           |  27 +-
  .../composer/messageComposerState.svelte.ts   |  25 +
  apps/frontend/src/lib/diceTray/DiceBar.svelte | 295 +++++++++++
  .../src/lib/diceTray/DicePlayerRolls.svelte   | 114 ++++
  .../src/lib/diceTray/DiceTrayResults.svelte   | 126 +++++
  apps/frontend/src/lib/diceTray/DieIcon.svelte |  47 ++
- .../src/lib/diceTray/diceTray.svelte.spec.ts  | 303 +++++++++++
- .../src/lib/diceTray/diceTray.svelte.ts       | 494 ++++++++++++++++++
+ .../src/lib/diceTray/diceTray.svelte.spec.ts  | 316 +++++++++++
+ .../src/lib/diceTray/diceTray.svelte.ts       | 500 ++++++++++++++++++
  apps/frontend/src/lib/diceTray/rollDisplay.ts |  92 ++++
  .../src/lib/i18n/identicalTranslations.ts     |   1 +
  .../[roomId]/ConversationPane.svelte          |   4 +
- 15 files changed, 1643 insertions(+), 2 deletions(-)
+ 15 files changed, 1670 insertions(+), 2 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte
  create mode 100644 apps/frontend/src/lib/diceTray/DiceBar.svelte
  create mode 100644 apps/frontend/src/lib/diceTray/DicePlayerRolls.svelte
@@ -139,15 +139,15 @@ index 4fc53a394..64312e438 100644
  }
 diff --git a/apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte b/apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte
 new file mode 100644
-index 000000000..747fe7f54
+index 000000000..17ed1f141
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/composer/ComposerDiceTray.svelte
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,40 @@
 +<!--
 +@component
 +
-+Composer button that shows or hides the dice bar of the room, in rooms that
-+offer it. See `$lib/diceTray/DiceBar.svelte`.
++Composer button that shows or hides the dice bar of the room or of its threads,
++in rooms that offer it. See `$lib/diceTray/DiceBar.svelte`.
 +-->
 +<script lang="ts">
 +  import { CompactActionButton } from '$lib/ui';
@@ -155,12 +155,16 @@ index 000000000..747fe7f54
 +  import { useServerScope } from '$lib/state/server/scope.svelte';
 +  import { diceTray } from '$lib/diceTray/diceTray.svelte';
 +
-+  let { roomId, disabled }: { roomId: string; disabled: boolean } = $props();
++  let {
++    roomId,
++    inThread,
++    disabled
++  }: { roomId: string; inThread: boolean; disabled: boolean } = $props();
 +
 +  const serverScope = useServerScope();
 +  const tray = diceTray(serverScope.serverId);
 +  const available = $derived(tray.system(roomId, serverScope.store) !== null);
-+  const visible = $derived(tray.barVisible(roomId));
++  const visible = $derived(tray.barVisible(roomId, inThread));
 +</script>
 +
 +{#if available}
@@ -169,7 +173,7 @@ index 000000000..747fe7f54
 +    label={m('composer.dice_tray.bar')}
 +    type="button"
 +    onpointerdown={(event) => event.preventDefault()}
-+    onclick={() => tray.setBarVisible(roomId, !visible)}
++    onclick={() => tray.setBarVisible(roomId, !visible, inThread)}
 +    {disabled}
 +    aria-pressed={visible}
 +  >
@@ -180,7 +184,7 @@ index 000000000..747fe7f54
 +  </CompactActionButton>
 +{/if}
 diff --git a/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte b/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte
-index 0a83d23cb..e60bd0bfb 100644
+index 0a83d23cb..6cb091fca 100644
 --- a/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte
 +++ b/apps/frontend/src/lib/components/composer/ComposerToolbar.svelte
 @@ -9,6 +9,7 @@ Formatting commands live in `ComposerFormattingToolbar`.
@@ -191,38 +195,41 @@ index 0a83d23cb..e60bd0bfb 100644
    import type { ComposerEditorApi } from './editorTypes';
  
    let {
-@@ -28,7 +29,8 @@ Formatting commands live in `ComposerFormattingToolbar`.
+@@ -28,7 +29,9 @@ Formatting commands live in `ComposerFormattingToolbar`.
      echoToConversation = false,
      alsoSendToChannel = false,
      onToggleAlsoSendToChannel = () => {},
 -    onsubmit
 +    onsubmit,
-+    roomId
++    roomId,
++    inThread = false
    }: {
      serverId: string;
      editorApi: ComposerEditorApi | null;
-@@ -47,6 +49,8 @@ Formatting commands live in `ComposerFormattingToolbar`.
+@@ -47,6 +50,10 @@ Formatting commands live in `ComposerFormattingToolbar`.
      alsoSendToChannel?: boolean;
      onToggleAlsoSendToChannel?: () => void;
      onsubmit: () => void;
 +    /** The room of the composer, for the dice bar toggle. */
 +    roomId?: string;
++    /** Whether this is a thread composer; threads toggle the dice bar on their own. */
++    inThread?: boolean;
    } = $props();
  </script>
  
-@@ -68,6 +72,10 @@ Formatting commands live in `ComposerFormattingToolbar`.
+@@ -68,6 +75,10 @@ Formatting commands live in `ComposerFormattingToolbar`.
        </CompactActionButton>
      {/if}
  
 +    {#if !isEditing && roomId}
-+      <ComposerDiceTray {roomId} disabled={inputDisabled} />
++      <ComposerDiceTray {roomId} {inThread} disabled={inputDisabled} />
 +    {/if}
 +
      <ComposerEmojiPicker {serverId} disabled={inputDisabled} {editorApi} />
      <ComposerTimestampPicker disabled={inputDisabled} {editorApi} {effectiveTimezone} />
    </div>
 diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
-index 04c10737d..befb7b80c 100644
+index 04c10737d..e896490e9 100644
 --- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 +++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 @@ -8,9 +8,12 @@
@@ -261,7 +268,7 @@ index 04c10737d..befb7b80c 100644
        class="relative chat-input-surface min-w-0 px-2.5 py-1.5"
        class:opacity-50={composer.inputDisabled}
      >
-+      {#if !composer.isEditing && diceSystem && tray.barVisible(roomId)}
++      {#if !composer.isEditing && diceSystem && tray.barVisible(roomId, !!inThread)}
 +        <div class="absolute end-0 bottom-full z-10 mb-2">
 +          <DiceBar
 +            {roomId}
@@ -281,11 +288,12 @@ index 04c10737d..befb7b80c 100644
        <ComposerModeIndicators
          inReplyTo={replyState.messageEventId ?? undefined}
          replyDisplayName={replyState.actorDisplayName || undefined}
-@@ -408,6 +431,7 @@
+@@ -408,6 +431,8 @@
            onToggleAlsoSendToChannel={() =>
              (composer.alsoSendToChannel = !composer.alsoSendToChannel)}
            onsubmit={() => composer.submit()}
 +          {roomId}
++          inThread={!!inThread}
          />
        </div>
      </div>
@@ -947,10 +955,10 @@ index 000000000..e5a6c8b40
 +</svg>
 diff --git a/apps/frontend/src/lib/diceTray/diceTray.svelte.spec.ts b/apps/frontend/src/lib/diceTray/diceTray.svelte.spec.ts
 new file mode 100644
-index 000000000..e16fe6280
+index 000000000..0f6820855
 --- /dev/null
 +++ b/apps/frontend/src/lib/diceTray/diceTray.svelte.spec.ts
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,316 @@
 +import { describe, expect, it } from 'vitest';
 +import { RoomKind } from '@chatto/api-types/api/v1/rooms_pb';
 +import type { ServerStateStore } from '@chatto/client/server/store';
@@ -1237,6 +1245,19 @@ index 000000000..e16fe6280
 +  });
 +});
 +
++describe('ServerDiceTray.barVisible', () => {
++  it('starts open in the room and collapsed in threads, each with its own choice', () => {
++    const tray = new ServerDiceTray('server-bar-visible');
++    expect(tray.barVisible('room')).toBe(true);
++    expect(tray.barVisible('room', true)).toBe(false);
++    tray.setBarVisible('room', true, true);
++    tray.setBarVisible('room', false);
++    expect(tray.barVisible('room')).toBe(false);
++    expect(tray.barVisible('room', true)).toBe(true);
++    expect(tray.barVisible('other', true)).toBe(false);
++  });
++});
++
 +describe('ServerDiceTray.noteRollSent', () => {
 +  it('remembers sent roll commands until the viewer starts a new roll', () => {
 +    const tray = new ServerDiceTray('server-sent');
@@ -1256,10 +1277,10 @@ index 000000000..e16fe6280
 +});
 diff --git a/apps/frontend/src/lib/diceTray/diceTray.svelte.ts b/apps/frontend/src/lib/diceTray/diceTray.svelte.ts
 new file mode 100644
-index 000000000..1f41be74a
+index 000000000..2e1e35eb9
 --- /dev/null
 +++ b/apps/frontend/src/lib/diceTray/diceTray.svelte.ts
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,500 @@
 +/**
 + * Dice tray: a dice bar at the composer and the latest dice bot results.
 + *
@@ -1644,6 +1665,8 @@ index 000000000..1f41be74a
 +    Object.values(value).every((thread) => typeof thread === 'string')
 +);
 +
++const barKey = (roomId: string, inThread: boolean) => (inThread ? `${roomId}/thread` : roomId);
++
 +/** Dice tray state of one server. */
 +export class ServerDiceTray {
 +  readonly #threads: StorageSlot<Record<string, string>>;
@@ -1674,9 +1697,13 @@ index 000000000..1f41be74a
 +    return pinnedSystem(store, roomId)?.system ?? dmSystem(store, roomId);
 +  }
 +
-+  /** Whether the dice bar shows in a room that offers it; it shows until the viewer hides it there. */
-+  barVisible(roomId: string): boolean {
-+    return this.#barByRoom[roomId] ?? true;
++  /**
++   * Whether the dice bar shows where a room offers it, until the viewer toggles it there. It starts
++   * open in the room and collapsed in threads, where it would cover the replies; all threads of a
++   * room share one choice.
++   */
++  barVisible(roomId: string, inThread = false): boolean {
++    return this.#barByRoom[barKey(roomId, inThread)] ?? !inThread;
 +  }
 +
 +  /** The viewer's last sent roll command in a room, until the viewer starts a new roll. */
@@ -1701,8 +1728,8 @@ index 000000000..1f41be74a
 +    this.#sentByRoom = rest;
 +  }
 +
-+  setBarVisible(roomId: string, visible: boolean): void {
-+    this.#barByRoom = { ...this.#barByRoom, [roomId]: visible };
++  setBarVisible(roomId: string, visible: boolean, inThread = false): void {
++    this.#barByRoom = { ...this.#barByRoom, [barKey(roomId, inThread)]: visible };
 +    this.#bar.set(this.#barByRoom);
 +  }
 +
