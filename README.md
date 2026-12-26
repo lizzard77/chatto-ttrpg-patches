@@ -67,6 +67,7 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   in reply to `{ type: 'chatto-embed:ready' }` (contract in `lib/navigation/embedTheme.ts`).
   A page that reports `{ type: 'chatto-embed:call', active: true }` keeps running hidden when the user navigates
   away. The app header then shows it with a button to end it.
+  The sidebar link shows an animated speaker during the call. Pages that send nothing behave as before.
 
 - `0002-3d-dice.patch` – 3D dice for dice bots (Daggerheart and Savage Worlds). When a bot message with a dice marker link arrives
   live in the open room or thread, the dice tumble across the window; the 🎲 in the message replays

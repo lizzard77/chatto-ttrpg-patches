@@ -6,20 +6,22 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
 ---
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
- apps/frontend/src/lib/RoomList.svelte         |  37 ++++++-
+ apps/frontend/src/lib/RoomList.svelte         |  42 ++++++-
  .../src/lib/components/EmbedFrameHost.svelte  |  61 +++++++++++
  .../components/voice/EmbedCallControls.svelte |  46 ++++++++
- .../src/lib/navigation/embedFrames.spec.ts    |  54 +++++++++
- .../src/lib/navigation/embedFrames.svelte.ts  |  57 ++++++++++
+ .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++++++
+ .../src/lib/navigation/embedFrames.spec.ts    |  65 +++++++++++
+ .../src/lib/navigation/embedFrames.svelte.ts  |  62 +++++++++++
  .../frontend/src/lib/navigation/embedTheme.ts | 103 ++++++++++++++++++
  .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   2 +
  .../[serverId]/embed/[linkId]/+page.svelte    |  75 +++++++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++++-
- 13 files changed, 493 insertions(+), 11 deletions(-)
+ 14 files changed, 561 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
+ create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte
  create mode 100644 apps/frontend/src/lib/navigation/embedFrames.spec.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedFrames.svelte.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedTheme.ts
@@ -57,10 +59,10 @@ index 42b408337..f9d21627f 100644
        "delete_link_prompt": "Are you sure you want to delete {label}?",
        "archive_room": "Archive room",
 diff --git a/apps/frontend/src/lib/RoomList.svelte b/apps/frontend/src/lib/RoomList.svelte
-index ea9bbda7c..52f9dc132 100644
+index ea9bbda7c..d220fb738 100644
 --- a/apps/frontend/src/lib/RoomList.svelte
 +++ b/apps/frontend/src/lib/RoomList.svelte
-@@ -27,6 +27,11 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -27,6 +27,13 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
      sidebarLinkTarget
    } from '$lib/navigation/sidebarLinkTarget';
    import { serverRegistry } from '$lib/client';
@@ -69,10 +71,12 @@ index ea9bbda7c..52f9dc132 100644
 +    stripSidebarLinkEmbed,
 +    withSidebarLinkEmbed
 +  } from '$lib/navigation/sidebarLinkEmbed';
++  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
++  import EmbedCallIcon from '$lib/components/voice/EmbedCallIcon.svelte';
    import { useServerScope } from '$lib/state/server/scope.svelte';
    import RoomGroupSection from '$lib/components/chat/RoomGroupSection.svelte';
    import CreateRoomGroupControl from '$lib/components/chat/CreateRoomGroupControl.svelte';
-@@ -212,6 +217,7 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -212,6 +219,7 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
    let editingLinkId = $state<string | null>(null);
    let linkLabel = $state('');
    let linkUrl = $state('');
@@ -80,7 +84,7 @@ index ea9bbda7c..52f9dc132 100644
    let deleteGroupDialogVisible = $state(false);
    let deleteGroupTarget = $state<RoomsListGroup | null>(null);
    let deleteLinkDialogVisible = $state(false);
-@@ -413,6 +419,7 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -413,6 +421,7 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
      linkGroupId = group.id;
      linkLabel = '';
      linkUrl = '';
@@ -88,7 +92,7 @@ index ea9bbda7c..52f9dc132 100644
      linkDialogVisible = true;
    }
  
-@@ -422,14 +429,15 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -422,14 +431,15 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
      editingLinkId = item.link.id;
      linkGroupId = null;
      linkLabel = item.link.label;
@@ -106,7 +110,7 @@ index ea9bbda7c..52f9dc132 100644
      if (!label || !url) return;
      try {
        if (editingLinkId) {
-@@ -1138,11 +1146,21 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -1138,11 +1148,21 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
        {@render navigationRoomLink(room)}
      {/if}
    {:else}
@@ -130,7 +134,7 @@ index ea9bbda7c..52f9dc132 100644
        aria-disabled={!target.valid}
        class={[
          'group/link sidebar-item w-full text-start',
-@@ -1164,7 +1182,8 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -1164,7 +1184,8 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
          <span
            aria-hidden="true"
            class={[
@@ -140,7 +144,17 @@ index ea9bbda7c..52f9dc132 100644
              showDragHandle ? 'group-focus-within/link:opacity-0 group-hover/link:opacity-0' : ''
            ]}
          ></span>
-@@ -1479,7 +1498,7 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -1187,6 +1208,9 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+         {/if}
+       </span>
+       <span class="flex-1 truncate">{item.link.label}</span>
++      {#if embedded && embedFrames.hasCall(activeServerId, item.link.id)}
++        <EmbedCallIcon />
++      {/if}
+     </a>
+   {/if}
+ {/snippet}
+@@ -1479,7 +1503,7 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
  {/if}
  
  {#if linkDialogVisible}
@@ -149,7 +163,7 @@ index ea9bbda7c..52f9dc132 100644
      <FormDialogModule.default
        bind:visible={linkDialogVisible}
        title={editingLinkId ? m('room.management.edit_link') : m('room.management.create_link')}
-@@ -1501,6 +1520,12 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
+@@ -1501,6 +1525,12 @@ rooms are organized into collapsible sections. Otherwise, rooms display alphabet
          bind:value={linkUrl}
          placeholder={m('room.management.link_url_placeholder')}
        />
@@ -281,12 +295,65 @@ index 000000000..585ca1c8c
 +    </PillButtonGroup>
 +  </div>
 +{/each}
+diff --git a/apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte b/apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte
+new file mode 100644
+index 000000000..bf2c4eb4f
+--- /dev/null
++++ b/apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte
+@@ -0,0 +1,47 @@
++<!-- @component
++Speaker with pulsing sound waves for a sidebar link whose embedded page has an
++active call. Reduced motion shows the full speaker without the pulse.
++-->
++<script lang="ts">
++  import { m } from '$lib/i18n/messages';
++</script>
++
++<!-- One drawing instead of two icon glyphs, so the speaker stays still while the waves move. -->
++<svg
++  class="me-0.5 size-4.5 shrink-0 text-success"
++  viewBox="0 0 24 24"
++  fill="none"
++  stroke="currentColor"
++  stroke-width="2"
++  stroke-linecap="round"
++  stroke-linejoin="round"
++  role="img"
++  aria-label={m('room_list.active_call')}
++  data-testid="sidebar-link-call-icon"
++>
++  <title>{m('room_list.active_call')}</title>
++  <path d="M11 5 6.5 9H3v6h3.5L11 19Z" fill="currentColor" />
++  <path class="wave" d="M15 9.2a4 4 0 0 1 0 5.6" />
++  <path class="wave outer" d="M18 6.2a8.2 8.2 0 0 1 0 11.6" />
++</svg>
++
++<style>
++  .wave {
++    animation: wave 1.4s ease-in-out infinite;
++  }
++  .outer {
++    animation-delay: 0.25s;
++  }
++  @keyframes wave {
++    0%,
++    100% {
++      opacity: 0.15;
++    }
++    50% {
++      opacity: 1;
++    }
++  }
++  :global([data-motion='reduced']) .wave {
++    animation: none;
++  }
++</style>
 diff --git a/apps/frontend/src/lib/navigation/embedFrames.spec.ts b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
 new file mode 100644
-index 000000000..fe79bb3ec
+index 000000000..aed005c37
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,65 @@
 +import { beforeEach, describe, expect, it } from 'vitest';
 +import { EmbedFrames, type EmbedFrame } from './embedFrames.svelte';
 +
@@ -340,13 +407,24 @@ index 000000000..fe79bb3ec
 +    expect(ids()).toEqual(['b']);
 +    expect(embeds.background).toEqual([]);
 +  });
++
++  it('reports the call of a link until it ends', () => {
++    embeds.show(frame('s/link/https://a'))(node());
++    expect(embeds.hasCall('s', 'link')).toBe(false);
++    embeds.setCall('s/link/https://a', true);
++    expect(embeds.hasCall('s', 'link')).toBe(true);
++    expect(embeds.hasCall('s', 'li')).toBe(false);
++    expect(embeds.hasCall('other', 'link')).toBe(false);
++    embeds.setCall('s/link/https://a', false);
++    expect(embeds.hasCall('s', 'link')).toBe(false);
++  });
 +});
 diff --git a/apps/frontend/src/lib/navigation/embedFrames.svelte.ts b/apps/frontend/src/lib/navigation/embedFrames.svelte.ts
 new file mode 100644
-index 000000000..3df08f4f0
+index 000000000..d048c4a35
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedFrames.svelte.ts
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,62 @@
 +import { untrack } from 'svelte';
 +
 +/** An embedded sidebar page. Its iframe lives in the app shell, not in the route. */
@@ -389,6 +467,11 @@ index 000000000..3df08f4f0
 +          if (!this.#calls[frame.id]) this.stop(frame.id);
 +        });
 +    };
++  }
++
++  /** Whether the page of this sidebar link reports an active call, visible or in the background. */
++  hasCall(serverId: string, linkId: string): boolean {
++    return this.frames.some((f) => f.id.startsWith(`${serverId}/${linkId}/`) && this.#calls[f.id]);
 +  }
 +
 +  setCall(id: string, active: boolean) {
