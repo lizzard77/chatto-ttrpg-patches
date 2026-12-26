@@ -1,0 +1,167 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Phil Reif <pr@sambal.net>
+Date: Sat, 26 Dec 2026 14:40:58 +0100
+Subject: [PATCH] feat: hide sidebar links from viewers without room.list in
+ the group
+
+---
+ cli/internal/core/can.go                      | 12 +++
+ .../core/room_directory_read_model.go         | 14 ++-
+ .../core/sidebar_link_visibility_test.go      | 89 +++++++++++++++++++
+ 3 files changed, 113 insertions(+), 2 deletions(-)
+ create mode 100644 cli/internal/core/sidebar_link_visibility_test.go
+
+diff --git a/cli/internal/core/can.go b/cli/internal/core/can.go
+index 13da05959..f09db6a4c 100644
+--- a/cli/internal/core/can.go
++++ b/cli/internal/core/can.go
+@@ -199,6 +199,18 @@ func (a *AuthorizationModel) CanManageRoomGroup(ctx context.Context, userID, gro
+ 	return a.hasGroupPermission(ctx, KindChannel, groupID, userID, PermRoomManage)
+ }
+ 
++// CanSeeSidebarLinks checks whether a user can see the sidebar links of a room
++// group. Links have no permissions of their own: `room.list` at the group
++// decides, independent of the rooms in it. Holders of the group's room.manage
++// always see the links, because they edit them in the sidebar.
++func (a *AuthorizationModel) CanSeeSidebarLinks(ctx context.Context, userID, groupID string) (bool, error) {
++	canList, err := a.hasGroupPermission(ctx, KindChannel, groupID, userID, PermRoomList)
++	if err != nil || canList {
++		return canList, err
++	}
++	return a.CanManageRoomGroup(ctx, userID, groupID)
++}
++
+ // ============================================================================
+ // Server-tier Member Permissions
+ // ============================================================================
+diff --git a/cli/internal/core/room_directory_read_model.go b/cli/internal/core/room_directory_read_model.go
+index eaa0b76c1..df95b3ad7 100644
+--- a/cli/internal/core/room_directory_read_model.go
++++ b/cli/internal/core/room_directory_read_model.go
+@@ -493,9 +493,18 @@ func (s *RoomDirectoryReadModel) directoryGroup(ctx context.Context, actorID str
+ 		dirGroup.Rooms = append(dirGroup.Rooms, dirRoom)
+ 	}
+ 
++	// Hidden links stay out of the map, so the entry loop skips them.
+ 	sidebarLinks := make(map[string]*readmodel.SidebarLink, len(group.GetSidebarLinks()))
+-	for _, link := range group.GetSidebarLinks() {
+-		sidebarLinks[link.GetId()] = link
++	if len(group.GetSidebarLinks()) > 0 {
++		canSeeLinks, err := s.authorization.CanSeeSidebarLinks(ctx, actorID, group.GetId())
++		if err != nil {
++			return nil, err
++		}
++		if canSeeLinks {
++			for _, link := range group.GetSidebarLinks() {
++				sidebarLinks[link.GetId()] = link
++			}
++		}
+ 	}
+ 	for _, entry := range group.GetEntries() {
+ 		switch entry.GetKind() {
+@@ -716,6 +725,7 @@ type roomDirectoryAuthorization interface {
+ 	CanAccessRoomMessages(ctx context.Context, userID string, kind RoomKind, roomID string) (bool, error)
+ 	CanCreateRoom(ctx context.Context, userID string, kind RoomKind, groupID string) (bool, error)
+ 	CanManageRoomGroup(ctx context.Context, userID, groupID string) (bool, error)
++	CanSeeSidebarLinks(ctx context.Context, userID, groupID string) (bool, error)
+ 	CanReadMessages(ctx context.Context, userID string, kind RoomKind, roomID string) (bool, error)
+ 	CanReadMessageInteractions(ctx context.Context, userID string, kind RoomKind, roomID string) (bool, error)
+ 	CanJoinRoomAt(ctx context.Context, userID string, kind RoomKind, roomID string) (bool, error)
+diff --git a/cli/internal/core/sidebar_link_visibility_test.go b/cli/internal/core/sidebar_link_visibility_test.go
+new file mode 100644
+index 000000000..19cca8404
+--- /dev/null
++++ b/cli/internal/core/sidebar_link_visibility_test.go
+@@ -0,0 +1,89 @@
++package core
++
++import "testing"
++
++func TestSidebarLinksFollowGroupRoomListPermission(t *testing.T) {
++	core, _ := setupTestCore(t)
++	ctx := testContext(t)
++	reads := core.RoomDirectoryReads()
++
++	newUser := func(login string) string {
++		t.Helper()
++		user, err := core.CreateUser(ctx, SystemActorID, login, login, "password")
++		if err != nil {
++			t.Fatalf("CreateUser %s: %v", login, err)
++		}
++		return user.Id
++	}
++	allowed, other, manager := newUser("links-allowed"), newUser("links-other"), newUser("links-manager")
++
++	group, err := core.roomLayout.CreateRoomGroup(ctx, SystemActorID, "Private Links", "")
++	if err != nil {
++		t.Fatalf("CreateRoomGroup: %v", err)
++	}
++	room, err := core.CreateRoom(ctx, SystemActorID, KindChannel, group.Id, "links-room", "")
++	if err != nil {
++		t.Fatalf("CreateRoom: %v", err)
++	}
++	if _, err := core.roomLayout.CreateSidebarLink(ctx, SystemActorID, group.Id, "Map", "https://example.com/map"); err != nil {
++		t.Fatalf("CreateSidebarLink: %v", err)
++	}
++
++	assertLinks := func(step, userID string, want int) {
++		t.Helper()
++		count := func(g *DirectoryRoomGroup) int {
++			n := 0
++			for _, item := range g.Items {
++				if item.SidebarLink != nil {
++					n++
++				}
++			}
++			return n
++		}
++		single, err := reads.GetRoomGroup(ctx, userID, group.Id, RoomDirectoryGroupOptions{})
++		if err != nil {
++			t.Fatalf("%s: GetRoomGroup: %v", step, err)
++		}
++		if got := count(single); got != want {
++			t.Fatalf("%s: GetRoomGroup links = %d, want %d", step, got, want)
++		}
++		groups, err := reads.ListRoomGroups(ctx, userID, RoomDirectoryGroupOptions{})
++		if err != nil {
++			t.Fatalf("%s: ListRoomGroups: %v", step, err)
++		}
++		found := false
++		for _, g := range groups {
++			if g.Group.GetId() != group.Id {
++				continue
++			}
++			found = true
++			if got := count(g); got != want {
++				t.Fatalf("%s: ListRoomGroups links = %d, want %d", step, got, want)
++			}
++		}
++		if !found {
++			t.Fatalf("%s: group missing from ListRoomGroups", step)
++		}
++	}
++
++	assertLinks("default", other, 1)
++
++	// A deny on the room alone does not affect the group's links.
++	if err := core.DenyRoomPermission(ctx, SystemActorID, room.Id, RoleEveryone, PermRoomList); err != nil {
++		t.Fatalf("DenyRoomPermission: %v", err)
++	}
++	assertLinks("room deny", other, 1)
++
++	if err := core.DenyGroupPermission(ctx, SystemActorID, group.Id, RoleEveryone, PermRoomList); err != nil {
++		t.Fatalf("DenyGroupPermission: %v", err)
++	}
++	if err := core.GrantUserGroupPermission(ctx, SystemActorID, group.Id, allowed, PermRoomList); err != nil {
++		t.Fatalf("GrantUserGroupPermission room.list: %v", err)
++	}
++	if err := core.GrantUserGroupPermission(ctx, SystemActorID, group.Id, manager, PermRoomManage); err != nil {
++		t.Fatalf("GrantUserGroupPermission room.manage: %v", err)
++	}
++	assertLinks("group deny", other, 0)
++	assertLinks("user allow", allowed, 1)
++	assertLinks("group manager", manager, 1)
++}
+-- 
+2.98.0
+

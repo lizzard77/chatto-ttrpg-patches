@@ -130,6 +130,12 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   (AGPL-3.0, section 13). If you run your own fork, change the URL in `AboutChattoModal.svelte`.
   Frontend only, strings in en-GB and de-DE.
 
+- `0010-sidebar-link-permissions.patch` – sidebar links follow the permissions of their room group. Upstream
+  shows every link to every signed-in user. With this patch the server returns a group's links only to viewers
+  with `room.list` at the group (or `room.manage`, so managers can still edit them). The rooms in the group and
+  their permissions play no part. A group with nothing visible disappears from the sidebar. The link target
+  itself is not protected. Server only.
+
 ### Dice marker (bot ↔ frontend interface)
 
 The only coupling between a dice bot and the renderer is this text format in the message body:
