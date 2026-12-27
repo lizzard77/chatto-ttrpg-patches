@@ -6,25 +6,25 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
 ---
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
- apps/frontend/src/lib/RoomList.svelte         |  42 ++++-
- .../src/lib/components/DiceBridgeHost.svelte  | 175 ++++++++++++++++++
- .../src/lib/components/EmbedFrameHost.svelte  |  98 ++++++++++
+ apps/frontend/src/lib/RoomList.svelte         |  42 +++-
+ .../src/lib/components/DiceBridgeHost.svelte  | 190 ++++++++++++++++++
+ .../src/lib/components/EmbedFrameHost.svelte  |  98 +++++++++
  .../composer/MessageComposer.svelte           |  10 +
  .../components/voice/EmbedCallControls.svelte |  46 +++++
  .../lib/components/voice/EmbedCallIcon.svelte |  47 +++++
- .../lib/dom/afterAnimations.svelte.spec.ts    |  42 +++++
+ .../lib/dom/afterAnimations.svelte.spec.ts    |  42 ++++
  apps/frontend/src/lib/dom/afterAnimations.ts  |  27 +++
- .../src/lib/navigation/diceBridge.spec.ts     |  87 +++++++++
- .../src/lib/navigation/diceBridge.svelte.ts   |  98 ++++++++++
- .../src/lib/navigation/embedFrames.spec.ts    |  65 +++++++
- .../src/lib/navigation/embedFrames.svelte.ts  |  67 +++++++
- .../frontend/src/lib/navigation/embedTheme.ts | 147 +++++++++++++++
+ .../src/lib/navigation/diceBridge.spec.ts     |  87 ++++++++
+ .../src/lib/navigation/diceBridge.svelte.ts   |  98 +++++++++
+ .../src/lib/navigation/embedFrames.spec.ts    |  65 ++++++
+ .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 155 ++++++++++++++
  .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   4 +
- .../[serverId]/embed/[linkId]/+page.svelte    |  93 ++++++++++
- .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++-
- 20 files changed, 1106 insertions(+), 11 deletions(-)
+ .../[serverId]/embed/[linkId]/+page.svelte    |  93 +++++++++
+ .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 ++-
+ 20 files changed, 1129 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/DiceBridgeHost.svelte
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
@@ -189,10 +189,10 @@ index ea9bbda7c..d220fb738 100644
  {/if}
 diff --git a/apps/frontend/src/lib/components/DiceBridgeHost.svelte b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
 new file mode 100644
-index 000000000..53632b1d9
+index 000000000..44415db1a
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,190 @@
 +<!-- @component
 +Hosts the persistent Gallery dice bridge iframes for the active room group:
 +a compact interactive bar iframe pinned to the left composer anchor (or the
@@ -217,8 +217,9 @@ index 000000000..53632b1d9
 +
 +  /** Inner height of the gallery's footer bar, without its top border. */
 +  const EMBED_BAR_HEIGHT = 55;
-+  /** Height of the closed dice button; the gallery uses the same media query. */
-+  const diceButtonHeight = () => (window.matchMedia('(pointer: coarse)').matches ? 44 : 28);
++  /** Up to this width the gallery's footer bar uses its narrow padding. */
++  const EMBED_NARROW_WIDTH = 600;
++  const CLOSED: DiceBridgeSize = { width: 44, height: 28, button: 28, open: false };
 +
 +  const activeServerId = $derived(getActiveServer());
 +  const serverStore = $derived(activeServerId ? serverRegistry.tryGetStore(activeServerId) : null);
@@ -243,30 +244,39 @@ index 000000000..53632b1d9
 +  });
 +
 +  let barFrame = $state.raw<HTMLIFrameElement | null>(null);
-+  let barSize = $state.raw<DiceBridgeSize>({ width: 44, height: 28, open: false });
-+  let pos = $state.raw({ left: 12, bottom: 12, maxW: 328, maxH: 560 });
++  let barSize = $state.raw<DiceBridgeSize>(CLOSED);
++  let pos = $state.raw({ left: 12, bottom: 12, maxW: 328, maxH: 560, embedWidth: 0 });
 +
-+  // Reset reported size when switching to another game.
++  // Reset the reported size only when the iframe is replaced. `activeGame` is a
++  // new object after every room list update; resetting then would shrink the
++  // iframe while its page still considers the flyout open.
++  const gameKey = $derived(activeGame?.key);
 +  $effect(() => {
-+    void activeGame?.key;
-+    barSize = { width: 44, height: 28, open: false };
++    void gameKey;
++    barSize = CLOSED;
 +  });
 +
-+  function sendBounds(frame: HTMLIFrameElement | null, origin: string, maxW: number, maxH: number) {
++  function sendBounds(frame: HTMLIFrameElement | null, origin: string, bounds: typeof pos) {
 +    frame?.contentWindow?.postMessage(
-+      { type: DICE_BOUNDS, maxWidth: maxW, maxHeight: maxH },
++      {
++        type: DICE_BOUNDS,
++        maxWidth: bounds.maxW,
++        maxHeight: bounds.maxH,
++        placement: bounds.embedWidth > 0 ? 'embed' : 'composer',
++        embedWidth: bounds.embedWidth
++      },
 +      origin
 +    );
 +  }
 +
 +  $effect(() => {
 +    if (!activeGame) return;
-+    sendBounds(barFrame, activeGame.origin, pos.maxW, pos.maxH);
++    sendBounds(barFrame, activeGame.origin, pos);
 +  });
 +
 +  function syncBounds(origin: string) {
 +    return (frame: HTMLIFrameElement) => {
-+      const send = () => sendBounds(frame, origin, pos.maxW, pos.maxH);
++      const send = () => sendBounds(frame, origin, pos);
 +      const onMessage = (event: MessageEvent) => {
 +        if (event.source !== frame.contentWindow || event.origin !== origin) return;
 +        if (event.data?.type === DICE_READY) send();
@@ -289,6 +299,7 @@ index 000000000..53632b1d9
 +      const vh = window.innerHeight;
 +      let left = 12;
 +      let bottom = 12;
++      let embedWidth = 0;
 +      if (anchor && anchor.isConnected) {
 +        const r = anchor.getBoundingClientRect();
 +        if (r.width > 0 && r.height > 0) {
@@ -298,17 +309,17 @@ index 000000000..53632b1d9
 +      } else if (embedNode && embedNode.isConnected) {
 +        const r = embedNode.getBoundingClientRect();
 +        if (r.width > 0 && r.height > 0) {
-+          left = Math.round(r.left + 12);
-+          bottom = Math.round(
-+            vh - r.bottom + Math.floor((EMBED_BAR_HEIGHT - diceButtonHeight()) / 2)
-+          );
++          left = Math.round(r.left + (r.width <= EMBED_NARROW_WIDTH ? 8 : 12));
++          bottom = Math.round(vh - r.bottom);
++          embedWidth = Math.round(r.width);
 +        }
 +      }
 +      pos = {
 +        left,
 +        bottom,
 +        maxW: Math.max(44, vw - left - 8),
-+        maxH: Math.max(44, vh - bottom - 8)
++        maxH: Math.max(44, vh - bottom - 8),
++        embedWidth
 +      };
 +    };
 +
@@ -334,6 +345,10 @@ index 000000000..53632b1d9
 +
 +  const barWidth = $derived(Math.min(barSize.width, pos.maxW));
 +  const barHeight = $derived(Math.min(barSize.height, pos.maxH));
++  // In an embed, center the button in the gallery's footer bar.
++  const barBottom = $derived(
++    pos.bottom + (pos.embedWidth > 0 ? Math.floor((EMBED_BAR_HEIGHT - barSize.button) / 2) : 0)
++  );
 +</script>
 +
 +{#if activeGame}
@@ -350,7 +365,7 @@ index 000000000..53632b1d9
 +      {@attach watchDiceBridgeSize(activeGame.origin, (size) => (barSize = size))}
 +      class="pointer-events-auto fixed z-20 border-0 bg-transparent"
 +      style:left="{pos.left}px"
-+      style:bottom="{pos.bottom}px"
++      style:bottom="{barBottom}px"
 +      style:width="{barWidth}px"
 +      style:height="{barHeight}px"
 +      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
@@ -1029,10 +1044,10 @@ index 000000000..ada11bbec
 +export const embedFrames = new EmbedFrames();
 diff --git a/apps/frontend/src/lib/navigation/embedTheme.ts b/apps/frontend/src/lib/navigation/embedTheme.ts
 new file mode 100644
-index 000000000..9530bb5ea
+index 000000000..d528e4dff
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedTheme.ts
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,155 @@
 +// Tells an embedded page which colours Chatto uses, so companion pages can
 +// match the active theme, accent, tone, and contrast.
 +//
@@ -1162,6 +1177,8 @@ index 000000000..9530bb5ea
 +export interface DiceBridgeSize {
 +  width: number;
 +  height: number;
++  /** Height of the button itself, without the flyout above it. */
++  button: number;
 +  open: boolean;
 +}
 +
@@ -1174,7 +1191,13 @@ index 000000000..9530bb5ea
 +      const width = Number(event.data.width);
 +      const height = Number(event.data.height);
 +      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
-+      onSize({ width, height, open: event.data.open === true });
++      const button = Number(event.data.button);
++      onSize({
++        width,
++        height,
++        button: button > 0 ? button : 28,
++        open: event.data.open === true
++      });
 +    };
 +    window.addEventListener('message', onMessage);
 +    return () => window.removeEventListener('message', onMessage);
