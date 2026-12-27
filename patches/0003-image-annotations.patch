@@ -966,7 +966,7 @@ index 000000000..713cd2407
 +  }
 +}
 diff --git a/apps/frontend/src/lib/i18n/catalogSections.js b/apps/frontend/src/lib/i18n/catalogSections.js
-index 291220c7e..c7733ae24 100644
+index 2538d1940..7e9d35f0a 100644
 --- a/apps/frontend/src/lib/i18n/catalogSections.js
 +++ b/apps/frontend/src/lib/i18n/catalogSections.js
 @@ -1,6 +1,7 @@
@@ -978,7 +978,7 @@ index 291220c7e..c7733ae24 100644
    'chat',
    'common',
 diff --git a/apps/frontend/src/lib/markdown.ts b/apps/frontend/src/lib/markdown.ts
-index 460573c8c..4f9fe75a9 100644
+index 857f564c8..38fddcc5c 100644
 --- a/apps/frontend/src/lib/markdown.ts
 +++ b/apps/frontend/src/lib/markdown.ts
 @@ -3,6 +3,7 @@ import { parseArtifactFence, type ArtifactFence } from './artifactFence';
@@ -989,7 +989,7 @@ index 460573c8c..4f9fe75a9 100644
  import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs';
  import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs';
  import type StateBlock from 'markdown-it/lib/rules_block/state_block.mjs';
-@@ -459,6 +460,27 @@ function renderChatLineBreak(tokens: Token[], idx: number): string {
+@@ -458,6 +459,27 @@ function renderChatLineBreak(tokens: Token[], idx: number): string {
    return lineAfterBreakIsWhitespaceOnly(tokens, idx) ? '' : '<br>\n';
  }
  
@@ -1017,7 +1017,7 @@ index 460573c8c..4f9fe75a9 100644
  function renderParagraphOpen(tokens: Token[], idx: number): string {
    return tokens[idx].hidden ? '<span class="list-item-content">' : '<p>';
  }
-@@ -547,6 +569,7 @@ function initialize(): void {
+@@ -518,6 +540,7 @@ function initialize(): void {
  
    // Disable unwanted syntax - only keep what we explicitly want
    md.disable([...DISABLED_RULES]);

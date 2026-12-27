@@ -6,22 +6,29 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
 ---
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
- apps/frontend/src/lib/RoomList.svelte         |  42 ++++++-
- .../src/lib/components/EmbedFrameHost.svelte  |  61 +++++++++++
- .../components/voice/EmbedCallControls.svelte |  46 ++++++++
- .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++++++
- .../src/lib/navigation/embedFrames.spec.ts    |  65 +++++++++++
- .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++++++++
- .../frontend/src/lib/navigation/embedTheme.ts | 103 ++++++++++++++++++
- .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++++
+ apps/frontend/src/lib/RoomList.svelte         |  42 ++++-
+ .../src/lib/components/DiceBridgeHost.svelte  | 131 ++++++++++++++++
+ .../src/lib/components/EmbedFrameHost.svelte  |  93 +++++++++++
+ .../composer/MessageComposer.svelte           |  10 ++
+ .../components/voice/EmbedCallControls.svelte |  46 ++++++
+ .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++++
+ .../src/lib/navigation/diceBridge.spec.ts     |  87 +++++++++++
+ .../src/lib/navigation/diceBridge.svelte.ts   |  98 ++++++++++++
+ .../src/lib/navigation/embedFrames.spec.ts    |  65 ++++++++
+ .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 146 ++++++++++++++++++
+ .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 ++++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
- apps/frontend/src/routes/+layout.svelte       |   2 +
- .../[serverId]/embed/[linkId]/+page.svelte    |  75 +++++++++++++
- .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++++-
- 14 files changed, 566 insertions(+), 11 deletions(-)
+ apps/frontend/src/routes/+layout.svelte       |   4 +
+ .../[serverId]/embed/[linkId]/+page.svelte    |  93 +++++++++++
+ .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++-
+ 18 files changed, 987 insertions(+), 11 deletions(-)
+ create mode 100644 apps/frontend/src/lib/components/DiceBridgeHost.svelte
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte
+ create mode 100644 apps/frontend/src/lib/navigation/diceBridge.spec.ts
+ create mode 100644 apps/frontend/src/lib/navigation/diceBridge.svelte.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedFrames.spec.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedFrames.svelte.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedTheme.ts
@@ -176,12 +183,149 @@ index ea9bbda7c..d220fb738 100644
      </FormDialogModule.default>
    {/await}
  {/if}
+diff --git a/apps/frontend/src/lib/components/DiceBridgeHost.svelte b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
+new file mode 100644
+index 000000000..dcf8d3153
+--- /dev/null
++++ b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
+@@ -0,0 +1,131 @@
++<!-- @component
++Hosts the persistent Gallery dice bridge iframes for the active room group:
++a compact interactive bar iframe pinned to the left composer anchor (or the
++bottom-left edge of an active embed) and a full-viewport non-interactive 3D
++dice overlay iframe. Both stay alive while navigating within the same game.
++-->
++<script lang="ts">
++  import { page } from '$app/state';
++  import { serverRegistry } from '$lib/client';
++  import { getActiveServer } from '$lib/state/activeServer.svelte';
++  import { serverUi } from '$lib/state/server/serverUi';
++  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
++  import { diceBridge, resolveDiceGame } from '$lib/navigation/diceBridge.svelte';
++  import {
++    syncEmbedTheme,
++    watchDiceBridgeSize,
++    type DiceBridgeSize
++  } from '$lib/navigation/embedTheme';
++
++  const activeServerId = $derived(getActiveServer());
++  const serverStore = $derived(activeServerId ? serverRegistry.tryGetStore(activeServerId) : null);
++  const serverBaseURL = $derived(
++    activeServerId ? (serverRegistry.getServer(activeServerId)?.url ?? null) : null
++  );
++  const roomGroups = $derived(serverStore ? serverUi(serverStore).navigation.roomGroups : []);
++
++  const activeRoomId = $derived(
++    page.route.id?.startsWith('/chat/[serverId]/[roomId]') ? (page.params.roomId ?? null) : null
++  );
++  const activeLinkId = $derived(
++    page.route.id === '/chat/[serverId]/embed/[linkId]' ? (page.params.linkId ?? null) : null
++  );
++
++  const activeGame = $derived(
++    resolveDiceGame(roomGroups, serverBaseURL, activeRoomId, activeLinkId)
++  );
++
++  $effect(() => {
++    diceBridge.activeGame = activeGame;
++  });
++
++  let barSize = $state.raw<DiceBridgeSize>({ width: 44, height: 44, open: false });
++  let pos = $state.raw({ left: 12, bottom: 12, maxW: 328, maxH: 560 });
++
++  // Reset reported size when switching to another game.
++  $effect(() => {
++    void activeGame?.key;
++    barSize = { width: 44, height: 44, open: false };
++  });
++
++  $effect(() => {
++    if (!activeGame) return;
++    const anchor = diceBridge.anchor;
++    const embedNode = embedFrames.slot?.node ?? null;
++    const update = () => {
++      const vw = window.innerWidth;
++      const vh = window.innerHeight;
++      let left = 12;
++      let bottom = 12;
++      if (anchor && anchor.isConnected) {
++        const r = anchor.getBoundingClientRect();
++        if (r.width > 0 && r.height > 0) {
++          left = Math.round(r.left);
++          bottom = Math.round(vh - r.bottom);
++        }
++      } else if (embedNode && embedNode.isConnected) {
++        const r = embedNode.getBoundingClientRect();
++        if (r.width > 0 && r.height > 0) {
++          left = Math.round(r.left + 12);
++          bottom = Math.round(vh - r.bottom + 10);
++        }
++      }
++      pos = {
++        left,
++        bottom,
++        maxW: Math.max(44, vw - left - 8),
++        maxH: Math.max(44, vh - bottom - 8)
++      };
++    };
++
++    const observer = new ResizeObserver(update);
++    observer.observe(document.documentElement);
++    if (anchor) {
++      observer.observe(anchor);
++      if (anchor.parentElement) observer.observe(anchor.parentElement);
++    }
++    if (embedNode) observer.observe(embedNode);
++    window.addEventListener('resize', update);
++    const raf = requestAnimationFrame(update);
++    update();
++    return () => {
++      cancelAnimationFrame(raf);
++      observer.disconnect();
++      window.removeEventListener('resize', update);
++    };
++  });
++
++  const barWidth = $derived(Math.min(barSize.width, pos.maxW));
++  const barHeight = $derived(Math.min(barSize.height, pos.maxH));
++</script>
++
++{#if activeGame}
++  {#key activeGame.key}
++    {@const encoded = encodeURIComponent(activeGame.game)}
++    {@const barSrc = `${activeGame.origin}/?chatto#/bridge-bar/${encoded}`}
++    {@const d3Src = `${activeGame.origin}/?chatto#/bridge-3d/${encoded}`}
++    <iframe
++      src={barSrc}
++      title="Würfel ({activeGame.game})"
++      {@attach syncEmbedTheme(activeGame.origin)}
++      {@attach watchDiceBridgeSize(activeGame.origin, (size) => (barSize = size))}
++      class="pointer-events-auto fixed z-20 border-0 bg-transparent"
++      style:left="{pos.left}px"
++      style:bottom="{pos.bottom}px"
++      style:width="{barWidth}px"
++      style:height="{barHeight}px"
++      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
++      referrerpolicy="strict-origin-when-cross-origin"
++      allow="autoplay"
++    ></iframe>
++    <iframe
++      src={d3Src}
++      title=""
++      aria-hidden="true"
++      tabindex="-1"
++      class="pointer-events-none fixed inset-0 z-40 h-full w-full border-0 bg-transparent"
++      sandbox="allow-scripts allow-same-origin"
++      referrerpolicy="strict-origin-when-cross-origin"
++    ></iframe>
++  {/key}
++{/if}
 diff --git a/apps/frontend/src/lib/components/EmbedFrameHost.svelte b/apps/frontend/src/lib/components/EmbedFrameHost.svelte
 new file mode 100644
-index 000000000..c8c2009dd
+index 000000000..8a758965a
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/EmbedFrameHost.svelte
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,93 @@
 +<!-- @component
 +Hosts the iframes of embedded sidebar pages above the content pane, aligned with
 +the placeholder of the open embed route. Keeping them here lets a page with a
@@ -191,10 +335,40 @@ index 000000000..c8c2009dd
 +  import { page } from '$app/state';
 +  import { serverRegistry } from '$lib/client';
 +  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
-+  import { syncEmbedTheme, watchEmbedCall } from '$lib/navigation/embedTheme';
++  import { diceBridge } from '$lib/navigation/diceBridge.svelte';
++  import {
++    EMBED_DICE_HOSTED,
++    syncEmbedDiceHosted,
++    syncEmbedTheme,
++    watchEmbedCall
++  } from '$lib/navigation/embedTheme';
 +
 +  let host: HTMLDivElement;
 +  let rect = $state.raw({ left: 0, top: 0, width: 0, height: 0 });
++  const frameEls = new Map<string, HTMLIFrameElement>();
++
++  function trackFrame(id: string) {
++    return (node: HTMLIFrameElement) => {
++      frameEls.set(id, node);
++      return () => {
++        if (frameEls.get(id) === node) frameEls.delete(id);
++      };
++    };
++  }
++
++  // Keep already-open embeds in sync when the hosted dice game changes.
++  $effect(() => {
++    const activeOrigin = diceBridge.activeGame?.origin ?? null;
++    for (const frame of frames) {
++      const origin = new URL(frame.href, page.url).origin;
++      frameEls
++        .get(frame.id)
++        ?.contentWindow?.postMessage(
++          { type: EMBED_DICE_HOSTED, hosted: activeOrigin === origin },
++          origin
++        );
++    }
++  });
 +
 +  // A page must not outlive the registration of its server.
 +  const frames = $derived(
@@ -229,7 +403,9 @@ index 000000000..c8c2009dd
 +    <iframe
 +      src={frame.href}
 +      title={frame.label}
++      {@attach trackFrame(frame.id)}
 +      {@attach syncEmbedTheme(origin)}
++      {@attach syncEmbedDiceHosted(origin, () => diceBridge.activeGame?.origin === origin)}
 +      {@attach watchEmbedCall(origin, (active) => embedFrames.setCall(frame.id, active))}
 +      class={['absolute border-0 bg-background', visible ? 'pointer-events-auto' : 'invisible']}
 +      style:left="{rect.left}px"
@@ -243,6 +419,34 @@ index 000000000..c8c2009dd
 +    ></iframe>
 +  {/each}
 +</div>
+diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
+index 04c10737d..d9ce96ad7 100644
+--- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
++++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
+@@ -32,6 +32,7 @@
+   import ComposerModeIndicators from './ComposerModeIndicators.svelte';
+   import { MessageComposerState, type MessageComposerProps } from './messageComposerState.svelte';
+   import { userPreferences } from '$lib/state/userPreferences.svelte';
++  import { diceBridge } from '$lib/navigation/diceBridge.svelte';
+   import { loadEditor } from './loadEditor';
+   const serverScope = useServerScope();
+   const stores = serverScope.store;
+@@ -336,6 +337,15 @@
+           />
+         {/if}
+ 
++        {#if !inThread && !composer.isEditing && diceBridge.activeGame}
++          <div
++            {@attach diceBridge.attachAnchor}
++            class="h-9 w-9 shrink-0 @min-[400px]/composer:compact-density:mb-1"
++            aria-hidden="true"
++            data-testid="composer-dice-anchor"
++          ></div>
++        {/if}
++
+         <CompactActionButton
+           touchFriendly
+           wrapperClass={expandedDraft ? undefined : '@min-[400px]/composer:compact-density:mb-1'}
 diff --git a/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte b/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
 new file mode 100644
 index 000000000..585ca1c8c
@@ -348,6 +552,203 @@ index 000000000..bf2c4eb4f
 +    animation: none;
 +  }
 +</style>
+diff --git a/apps/frontend/src/lib/navigation/diceBridge.spec.ts b/apps/frontend/src/lib/navigation/diceBridge.spec.ts
+new file mode 100644
+index 000000000..baac18d47
+--- /dev/null
++++ b/apps/frontend/src/lib/navigation/diceBridge.spec.ts
+@@ -0,0 +1,87 @@
++import { describe, expect, it } from 'vitest';
++import {
++  parseGalleryEmbedUrl,
++  resolveDiceGame,
++  withDiceHostedParam
++} from './diceBridge.svelte';
++import type { RoomsListGroup } from '$lib/state/server/navigation';
++
++function group(items: RoomsListGroup['items']): RoomsListGroup {
++  return { id: 'g1', name: 'Gruppe', items } as unknown as RoomsListGroup;
++}
++
++describe('parseGalleryEmbedUrl', () => {
++  it('parses standard Gallery embed links', () => {
++    expect(parseGalleryEmbedUrl('https://files.example.org/?chatto#/London%201888/')).toEqual({
++      key: 'https://files.example.org/London%201888',
++      origin: 'https://files.example.org',
++      game: 'London 1888'
++    });
++    expect(
++      parseGalleryEmbedUrl('https://files.example.org/?chatto#/Daggerheart/dateien/Mira/')
++    ).toEqual({
++      key: 'https://files.example.org/Daggerheart',
++      origin: 'https://files.example.org',
++      game: 'Daggerheart'
++    });
++    expect(parseGalleryEmbedUrl('https://files.example.org/?chatto#/Kampagne/board')).toEqual({
++      key: 'https://files.example.org/Kampagne',
++      origin: 'https://files.example.org',
++      game: 'Kampagne'
++    });
++  });
++
++  it('ignores non-Gallery embeds and bridge routes', () => {
++    expect(parseGalleryEmbedUrl('https://botc.example.org/?chatto&runde=Test')).toBeNull();
++    expect(parseGalleryEmbedUrl('https://files.example.org/?chatto#/bridge-bar/Test')).toBeNull();
++    expect(parseGalleryEmbedUrl('https://files.example.org/?chatto#/bridge-3d/Test')).toBeNull();
++    expect(parseGalleryEmbedUrl('https://files.example.org/?chatto#/')).toBeNull();
++    expect(parseGalleryEmbedUrl('https://example.org/app#/Game/')).toBeNull();
++  });
++});
++
++describe('resolveDiceGame', () => {
++  const groups = [
++    group([
++      { id: 'i-1', type: 'room', roomId: 'r-chat' },
++      {
++        id: 'i-2',
++        type: 'link',
++        link: {
++          id: 'l-map',
++          label: 'Map',
++          url: 'https://files.example.org/?chatto#/Korsaren/#chatto-embed'
++        }
++      },
++      {
++        id: 'i-3',
++        type: 'link',
++        link: { id: 'l-ext', label: 'Ext', url: 'https://files.example.org/?chatto#/Anderes/' }
++      }
++    ]),
++    group([{ id: 'i-4', type: 'room', roomId: 'r-no-gallery' }])
++  ];
++
++  it('resolves the game for rooms and embeds in the same group', () => {
++    expect(resolveDiceGame(groups, 'https://chat.example.org', 'r-chat', null)?.game).toBe(
++      'Korsaren'
++    );
++    expect(resolveDiceGame(groups, 'https://chat.example.org', null, 'l-map')?.game).toBe(
++      'Korsaren'
++    );
++  });
++
++  it('returns null for DMs and rooms without a Gallery embed link', () => {
++    expect(resolveDiceGame(groups, 'https://chat.example.org', 'r-no-gallery', null)).toBeNull();
++    expect(resolveDiceGame(groups, 'https://chat.example.org', 'dm-1', null)).toBeNull();
++    expect(resolveDiceGame(groups, 'https://chat.example.org', null, null)).toBeNull();
++  });
++});
++
++describe('withDiceHostedParam', () => {
++  it('sets diceHosted=1 while keeping hash and existing query', () => {
++    expect(withDiceHostedParam('https://files.example.org/?chatto#/Korsaren/')).toBe(
++      'https://files.example.org/?chatto=&diceHosted=1#/Korsaren/'
++    );
++  });
++});
+diff --git a/apps/frontend/src/lib/navigation/diceBridge.svelte.ts b/apps/frontend/src/lib/navigation/diceBridge.svelte.ts
+new file mode 100644
+index 000000000..29d8b1fa3
+--- /dev/null
++++ b/apps/frontend/src/lib/navigation/diceBridge.svelte.ts
+@@ -0,0 +1,98 @@
++import { untrack } from 'svelte';
++import { isEmbeddedSidebarLink, stripSidebarLinkEmbed } from './sidebarLinkEmbed';
++import { sidebarLinkTarget } from './sidebarLinkTarget';
++import type { RoomsListGroup } from '$lib/state/server/navigation';
++
++export interface DiceGameTarget {
++  /** Identity of Gallery origin and game name. */
++  key: string;
++  origin: string;
++  game: string;
++}
++
++const RESERVED_HASH_ROOTS = new Set(['', 'wiki', 'galerie', 'bridge-bar', 'bridge-3d']);
++const GALLERY_VIEWS = new Set(['', 'dateien', 'board', 'wiki', 'map', 'sheets']);
++
++/**
++ * Recognises a gallery sidecar embed link (`https://files…/?chatto#/<Spiel>/…`)
++ * and extracts its origin and decoded game name.
++ */
++export function parseGalleryEmbedUrl(href: string): DiceGameTarget | null {
++  try {
++    const url = new URL(href);
++    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
++    if (url.pathname !== '/' || url.searchParams.has('runde')) return null;
++    const raw = url.hash.replace(/^#\/?/, '');
++    if (!raw) return null;
++    const parts = raw.split('/');
++    const gameSeg = parts[0];
++    if (!gameSeg || RESERVED_HASH_ROOTS.has(gameSeg)) return null;
++    const view = parts[1] ?? '';
++    if (!GALLERY_VIEWS.has(view)) return null;
++    const game = decodeURIComponent(gameSeg);
++    if (!game) return null;
++    return { key: `${url.origin}/${gameSeg}`, origin: url.origin, game };
++  } catch {
++    return null;
++  }
++}
++
++/** Add `diceHosted=1` so the gallery embed hides its own dice bar without flicker. */
++export function withDiceHostedParam(href: string): string {
++  try {
++    const url = new URL(href);
++    url.searchParams.set('diceHosted', '1');
++    return url.toString();
++  } catch {
++    return href;
++  }
++}
++
++/**
++ * Finds the gallery game belonging to the active room or embedded sidebar link.
++ * DMs and room groups without a gallery embed link return `null`.
++ */
++export function resolveDiceGame(
++  roomGroups: readonly RoomsListGroup[],
++  serverBaseURL: string | null,
++  activeRoomId: string | null,
++  activeLinkId: string | null
++): DiceGameTarget | null {
++  if (!activeRoomId && !activeLinkId) return null;
++  for (const group of roomGroups) {
++    const items = group.items ?? [];
++    const belongs = items.some((item) =>
++      item.type === 'room'
++        ? activeRoomId !== null && item.roomId === activeRoomId
++        : activeLinkId !== null && item.link.id === activeLinkId
++    );
++    if (!belongs) continue;
++    for (const item of items) {
++      if (item.type !== 'link' || !isEmbeddedSidebarLink(item.link.url)) continue;
++      const target = sidebarLinkTarget(stripSidebarLinkEmbed(item.link.url), serverBaseURL);
++      if (!target.valid) continue;
++      const game = parseGalleryEmbedUrl(target.href);
++      if (game) return game;
++    }
++    return null;
++  }
++  return null;
++}
++
++class DiceBridgeState {
++  activeGame = $state.raw<DiceGameTarget | null>(null);
++  anchor = $state.raw<HTMLElement | null>(null);
++
++  /** Attachment for the left-side anchor slot inside the room composer. */
++  attachAnchor = (node: HTMLElement) => {
++    untrack(() => {
++      this.anchor = node;
++    });
++    return () =>
++      untrack(() => {
++        if (this.anchor === node) this.anchor = null;
++      });
++  };
++}
++
++export const diceBridge = new DiceBridgeState();
 diff --git a/apps/frontend/src/lib/navigation/embedFrames.spec.ts b/apps/frontend/src/lib/navigation/embedFrames.spec.ts
 new file mode 100644
 index 000000000..c01fbfd32
@@ -494,10 +895,10 @@ index 000000000..ada11bbec
 +export const embedFrames = new EmbedFrames();
 diff --git a/apps/frontend/src/lib/navigation/embedTheme.ts b/apps/frontend/src/lib/navigation/embedTheme.ts
 new file mode 100644
-index 000000000..1ebe2526f
+index 000000000..8962944f6
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedTheme.ts
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,146 @@
 +// Tells an embedded page which colours Chatto uses, so companion pages can
 +// match the active theme, accent, tone, and contrast.
 +//
@@ -514,6 +915,9 @@ index 000000000..1ebe2526f
 +export const EMBED_READY = 'chatto-embed:ready';
 +export const EMBED_THEME = 'chatto-embed:theme';
 +export const EMBED_CALL = 'chatto-embed:call';
++export const EMBED_DICE_HOSTED = 'chatto-embed:dice-hosted';
++export const DICE_READY = 'chatto-dice:ready';
++export const DICE_SIZE = 'chatto-dice:size';
 +
 +const tokens = {
 +  background: '--color-background',
@@ -601,6 +1005,46 @@ index 000000000..1ebe2526f
 +    return () => window.removeEventListener('message', onMessage);
 +  };
 +}
++
++/** Attachment for an embedded iframe: tells it on load/ready whether Chatto hosts the shared dice bridge. */
++export function syncEmbedDiceHosted(origin: string, isHosted: () => boolean) {
++  return (frame: HTMLIFrameElement) => {
++    const send = () =>
++      frame.contentWindow?.postMessage({ type: EMBED_DICE_HOSTED, hosted: isHosted() }, origin);
++    const onMessage = (event: MessageEvent) => {
++      if (event.source !== frame.contentWindow || event.origin !== origin) return;
++      if (event.data?.type === EMBED_READY) send();
++    };
++    frame.addEventListener('load', send);
++    window.addEventListener('message', onMessage);
++    return () => {
++      frame.removeEventListener('load', send);
++      window.removeEventListener('message', onMessage);
++    };
++  };
++}
++
++export interface DiceBridgeSize {
++  width: number;
++  height: number;
++  open: boolean;
++}
++
++/** Attachment for the dice bridge bar iframe: tracks its reported bounding box. */
++export function watchDiceBridgeSize(origin: string, onSize: (size: DiceBridgeSize) => void) {
++  return (frame: HTMLIFrameElement) => {
++    const onMessage = (event: MessageEvent) => {
++      if (event.source !== frame.contentWindow || event.origin !== origin) return;
++      if (event.data?.type !== DICE_SIZE) return;
++      const width = Number(event.data.width);
++      const height = Number(event.data.height);
++      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
++      onSize({ width, height, open: event.data.open === true });
++    };
++    window.addEventListener('message', onMessage);
++    return () => window.removeEventListener('message', onMessage);
++  };
++}
 diff --git a/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts b/apps/frontend/src/lib/navigation/sidebarLinkEmbed.ts
 new file mode 100644
 index 000000000..068ff7ad0
@@ -656,36 +1100,43 @@ index d692a7e8b..443de1081 100644
    {#if motd}
      <MotdContent {motd} onclick={() => pushState('', { modal: { type: 'motd', motd } })} />
 diff --git a/apps/frontend/src/routes/+layout.svelte b/apps/frontend/src/routes/+layout.svelte
-index 1fe26e46c..c1612bf5f 100644
+index 1fe26e46c..e7db396b9 100644
 --- a/apps/frontend/src/routes/+layout.svelte
 +++ b/apps/frontend/src/routes/+layout.svelte
-@@ -40,6 +40,7 @@
+@@ -40,6 +40,8 @@
    import ServerRuntimeCoordinator from '$lib/state/server/ServerRuntimeCoordinator.svelte';
    import { ToastContainer } from '$lib/ui/toast';
    import { AppHeader, Frame } from '$lib/ui';
 +  import EmbedFrameHost from '$lib/components/EmbedFrameHost.svelte';
++  import DiceBridgeHost from '$lib/components/DiceBridgeHost.svelte';
    import AppCallControls from '$lib/components/voice/AppCallControls.svelte';
    import '../app.css';
    import { desktopUpdates } from '$lib/desktop/updates.svelte';
-@@ -217,6 +218,7 @@
+@@ -217,6 +219,8 @@
        <MobileSidebarChrome>
          {@render children?.()}
        </MobileSidebarChrome>
 +      <EmbedFrameHost />
++      <DiceBridgeHost />
      </Frame>
    </div>
  {/if}
 diff --git a/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
 new file mode 100644
-index 000000000..866ac03ea
+index 000000000..47519a91c
 --- /dev/null
 +++ b/apps/frontend/src/routes/chat/[serverId]/embed/[linkId]/+page.svelte
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,93 @@
 +<script lang="ts">
 +  import { page } from '$app/state';
 +  import { m } from '$lib/i18n/messages';
 +  import { sidebarLinkTarget } from '$lib/navigation/sidebarLinkTarget';
 +  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
++  import {
++    parseGalleryEmbedUrl,
++    resolveDiceGame,
++    withDiceHostedParam
++  } from '$lib/navigation/diceBridge.svelte';
 +  import { stripSidebarLinkEmbed } from '$lib/navigation/sidebarLinkEmbed';
 +  import { serverRegistry } from '$lib/client';
 +  import { useServerScope } from '$lib/state/server/scope.svelte';
@@ -710,6 +1161,19 @@ index 000000000..866ac03ea
 +  const target = $derived(
 +    link ? sidebarLinkTarget(stripSidebarLinkEmbed(link.url), serverBaseURL) : null
 +  );
++  const frameHref = $derived.by(() => {
++    if (!target?.valid) return '';
++    const isGallery = parseGalleryEmbedUrl(target.href);
++    const hosted = resolveDiceGame(
++      navigation.roomGroups,
++      serverBaseURL,
++      null,
++      page.params.linkId ?? null
++    );
++    return isGallery && hosted && hosted.origin === isGallery.origin
++      ? withDiceHostedParam(target.href)
++      : target.href;
++  });
 +  const frameId = $derived(
 +    `${serverScope.serverId}/${page.params.linkId}/${target?.valid ? target.href : ''}`
 +  );
@@ -746,7 +1210,7 @@ index 000000000..866ac03ea
 +        {@attach embedFrames.show(() => ({
 +          id: frameId,
 +          serverId: serverScope.serverId,
-+          href: target.href,
++          href: frameHref,
 +          path: page.url.pathname,
 +          label: link?.label ?? ''
 +        }))}

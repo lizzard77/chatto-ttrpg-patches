@@ -68,14 +68,13 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   A page that reports `{ type: 'chatto-embed:call', active: true }` keeps running hidden when the user navigates
   away. The app header then shows it with a button to end it.
   The sidebar link shows an animated speaker during the call. Pages that send nothing behave as before.
-
-- `0002-3d-dice.patch` – 3D dice for dice bots (Daggerheart, Savage Worlds, D&D). When a bot message with a dice marker link arrives
-  live in the open room or thread, the dice tumble across the window; the 🎲 in the message replays
-  the roll. Per device under **Settings → Appearance → 3D dice**: *All rolls*, *Only my rolls* or
-  *Off* (off by default with "reduce motion"). Own dependency-free WebGL renderer, loaded on the
-  first roll only (no lockfile change). Code in `apps/frontend/src/lib/dice/`. Upstream's
-  `catalogs.spec.ts` fails because the new strings exist only in en-GB and de-DE (as with 0001);
-  the image build does not run it.
+  When a room group contains an embedded gallery sidecar link (`/?chatto#/<game>/…`), Chatto hosts the
+  shared gallery dice bridge (`DiceBridgeHost.svelte`): a compact interactive bar iframe
+  (`#/bridge-bar/<game>`, dynamically sized via `{ type: 'chatto-dice:size', width, height, open }`)
+  anchored to the left side of the room composer (or bottom-left of an active embed), plus a
+  full-viewport non-interactive 3D dice overlay iframe (`#/bridge-3d/<game>`, `pointer-events: none`).
+  Chatto appends `?diceHosted=1` and sends `{ type: 'chatto-embed:dice-hosted', hosted }` so the embed
+  does not render a duplicate dice bar. DMs and rooms without a gallery link render no bridge.
 
 - `0003-image-annotations.patch` – annotations on images. In the full-screen viewer of any image:
   **numbered pins** (counting up in posting order) and a **highlighter**, each participant in their
@@ -101,30 +100,7 @@ Each patch applies on its own and in any order (the image build uses plain `git 
   navy tone for both themes. The choice stays per browser like every appearance setting.
   Every browser starts in Nachtgold once (new and existing users, marker
   `chatto:nachtgold-default` in localStorage, set in `app.html`); later choices are kept.
-  Frontend only, strings in en-GB and de-DE (as with 0001/0002). Upstream's
-  appearance page spec expects 3 panels and already fails with 0002 (dice panel); 0004 adds none.
-
-- `0006-dice-tray.patch` – dice bar. A floating panel above the right edge of the composer: pick
-  d4–d100 (a badge counts each die), −1/+1, in Daggerheart and D&D rooms **Advantage**/**Disadvantage**
-  (in D&D only for a single d20 or a bare modifier), in Savage Worlds rooms **Wild Die** (on for players, off once the viewer's own latest roll was a
-  GM roll; only for a single die → `!r wild d8` / `!r extra d8`) and **Damage** (`!r dmg …`). The
-  room's system comes from a pinned message with the system marker, which the room's dice bot pins on
-  its first roll. The panel shows only in rooms with such a pin and in a direct message with a dice bot
-  (DMs have no pins). There is one bot account per system: `themis` (Daggerheart), `pantheon` (Savage
-  Worlds), `tyche` (D&D 5e); see `DICE_BOTS` in `diceTray.svelte.ts`. The panel shows the command; **Send** puts it into an empty composer and sends it, or
-  posts it directly when the composer has other text. After any sent `!r`/`!roll` – clicked or
-  typed – the panel shows the bot's answer to it: the total, the outcome next to it (Daggerheart
-  (H)/(F)/(!), Savage Worlds 👍 plus a green arrow per raise, 👎, 👎! for a critical failure), the dice
-  in the colours of the 3D dice (dice that do not count struck through) and the modifier;
-  **New roll** goes back to the picker. A viewer whose own latest roll was a GM roll (`;gm=1`) also sees,
-  at the top of the panel, the latest roll of each other player (name, coloured dice, total and outcome;
-  newest first, at most five; a new roll flashes briefly). The 🎲 button in the composer hides or shows the panel per
-  room (device-local, shown by default) and separately for the threads of the room (hidden by default). While it is hidden, a small card above the room composer
-  shows the latest result; a viewer whose own latest roll was a GM roll (`;gm=1`) sees the latest
-  result per player instead. Results come from live events, thread replies included, and from the
-  known dice thread on open; the thread of the pinned message collects all rolls of the room, `!dice` in
-  another thread moves them there. Code in `apps/frontend/src/lib/diceTray/` and
-  `lib/components/composer/ComposerDiceTray.svelte`. Frontend only, independent of 0002.
+  Frontend only, strings in en-GB and de-DE (as with 0001).
 
 - `0009-source-link.patch` – the About dialog links this repository as the source of the modified version
   (AGPL-3.0, section 13). If you run your own fork, change the URL in `AboutChattoModal.svelte`.
