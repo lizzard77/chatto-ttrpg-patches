@@ -7,26 +7,30 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
  apps/frontend/src/lib/RoomList.svelte         |  42 ++++-
- .../src/lib/components/DiceBridgeHost.svelte  | 164 ++++++++++++++++++
- .../src/lib/components/EmbedFrameHost.svelte  |  93 ++++++++++
- .../composer/MessageComposer.svelte           |  10 ++
+ .../src/lib/components/DiceBridgeHost.svelte  | 175 ++++++++++++++++++
+ .../src/lib/components/EmbedFrameHost.svelte  |  98 ++++++++++
+ .../composer/MessageComposer.svelte           |  10 +
  .../components/voice/EmbedCallControls.svelte |  46 +++++
  .../lib/components/voice/EmbedCallIcon.svelte |  47 +++++
- .../src/lib/navigation/diceBridge.spec.ts     |  87 ++++++++++
- .../src/lib/navigation/diceBridge.svelte.ts   |  98 +++++++++++
+ .../lib/dom/afterAnimations.svelte.spec.ts    |  42 +++++
+ apps/frontend/src/lib/dom/afterAnimations.ts  |  27 +++
+ .../src/lib/navigation/diceBridge.spec.ts     |  87 +++++++++
+ .../src/lib/navigation/diceBridge.svelte.ts   |  98 ++++++++++
  .../src/lib/navigation/embedFrames.spec.ts    |  65 +++++++
  .../src/lib/navigation/embedFrames.svelte.ts  |  67 +++++++
- .../frontend/src/lib/navigation/embedTheme.ts | 147 ++++++++++++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 147 +++++++++++++++
  .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   4 +
  .../[serverId]/embed/[linkId]/+page.svelte    |  93 ++++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++-
- 18 files changed, 1021 insertions(+), 11 deletions(-)
+ 20 files changed, 1106 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/DiceBridgeHost.svelte
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallIcon.svelte
+ create mode 100644 apps/frontend/src/lib/dom/afterAnimations.svelte.spec.ts
+ create mode 100644 apps/frontend/src/lib/dom/afterAnimations.ts
  create mode 100644 apps/frontend/src/lib/navigation/diceBridge.spec.ts
  create mode 100644 apps/frontend/src/lib/navigation/diceBridge.svelte.ts
  create mode 100644 apps/frontend/src/lib/navigation/embedFrames.spec.ts
@@ -185,10 +189,10 @@ index ea9bbda7c..d220fb738 100644
  {/if}
 diff --git a/apps/frontend/src/lib/components/DiceBridgeHost.svelte b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
 new file mode 100644
-index 000000000..a571d209f
+index 000000000..53632b1d9
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,175 @@
 +<!-- @component
 +Hosts the persistent Gallery dice bridge iframes for the active room group:
 +a compact interactive bar iframe pinned to the left composer anchor (or the
@@ -197,6 +201,7 @@ index 000000000..a571d209f
 +-->
 +<script lang="ts">
 +  import { page } from '$app/state';
++  import { afterAnimations } from '$lib/dom/afterAnimations';
 +  import { serverRegistry } from '$lib/client';
 +  import { getActiveServer } from '$lib/state/activeServer.svelte';
 +  import { serverUi } from '$lib/state/server/serverUi';
@@ -209,6 +214,11 @@ index 000000000..a571d209f
 +    watchDiceBridgeSize,
 +    type DiceBridgeSize
 +  } from '$lib/navigation/embedTheme';
++
++  /** Inner height of the gallery's footer bar, without its top border. */
++  const EMBED_BAR_HEIGHT = 55;
++  /** Height of the closed dice button; the gallery uses the same media query. */
++  const diceButtonHeight = () => (window.matchMedia('(pointer: coarse)').matches ? 44 : 28);
 +
 +  const activeServerId = $derived(getActiveServer());
 +  const serverStore = $derived(activeServerId ? serverRegistry.tryGetStore(activeServerId) : null);
@@ -289,7 +299,9 @@ index 000000000..a571d209f
 +        const r = embedNode.getBoundingClientRect();
 +        if (r.width > 0 && r.height > 0) {
 +          left = Math.round(r.left + 12);
-+          bottom = Math.round(vh - r.bottom + 10);
++          bottom = Math.round(
++            vh - r.bottom + Math.floor((EMBED_BAR_HEIGHT - diceButtonHeight()) / 2)
++          );
 +        }
 +      }
 +      pos = {
@@ -308,9 +320,12 @@ index 000000000..a571d209f
 +    }
 +    if (embedNode) observer.observe(embedNode);
 +    window.addEventListener('resize', update);
++    const target = anchor ?? embedNode;
++    const stopWaiting = target ? afterAnimations(target, update) : null;
 +    const raf = requestAnimationFrame(update);
 +    update();
 +    return () => {
++      stopWaiting?.();
 +      cancelAnimationFrame(raf);
 +      observer.disconnect();
 +      window.removeEventListener('resize', update);
@@ -355,10 +370,10 @@ index 000000000..a571d209f
 +{/if}
 diff --git a/apps/frontend/src/lib/components/EmbedFrameHost.svelte b/apps/frontend/src/lib/components/EmbedFrameHost.svelte
 new file mode 100644
-index 000000000..8a758965a
+index 000000000..1518600ce
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/EmbedFrameHost.svelte
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,98 @@
 +<!-- @component
 +Hosts the iframes of embedded sidebar pages above the content pane, aligned with
 +the placeholder of the open embed route. Keeping them here lets a page with a
@@ -366,6 +381,7 @@ index 000000000..8a758965a
 +-->
 +<script lang="ts">
 +  import { page } from '$app/state';
++  import { afterAnimations } from '$lib/dom/afterAnimations';
 +  import { serverRegistry } from '$lib/client';
 +  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
 +  import { diceBridge } from '$lib/navigation/diceBridge.svelte';
@@ -425,7 +441,11 @@ index 000000000..8a758965a
 +    observer.observe(host);
 +    observer.observe(node);
 +    update();
-+    return () => observer.disconnect();
++    const stopWaiting = afterAnimations(node, update);
++    return () => {
++      stopWaiting();
++      observer.disconnect();
++    };
 +  });
 +</script>
 +
@@ -585,6 +605,87 @@ index 000000000..bf2c4eb4f
 +    animation: none;
 +  }
 +</style>
+diff --git a/apps/frontend/src/lib/dom/afterAnimations.svelte.spec.ts b/apps/frontend/src/lib/dom/afterAnimations.svelte.spec.ts
+new file mode 100644
+index 000000000..d80ff0734
+--- /dev/null
++++ b/apps/frontend/src/lib/dom/afterAnimations.svelte.spec.ts
+@@ -0,0 +1,42 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { afterAnimations } from './afterAnimations';
++
++function mount() {
++  const parent = document.createElement('div');
++  const child = document.createElement('div');
++  child.style.cssText = 'width: 100px; height: 100px';
++  parent.append(child);
++  document.body.append(parent);
++  return { parent, child };
++}
++
++describe('afterAnimations', () => {
++  afterEach(() => document.body.replaceChildren());
++
++  it('measures the unscaled size after an ancestor animation', async () => {
++    const { parent, child } = mount();
++    parent.animate([{ scale: '0.5' }, { scale: '0.6' }], { duration: 150 });
++    const widths: number[] = [];
++    afterAnimations(child, () => widths.push(child.getBoundingClientRect().width));
++    await vi.waitFor(() => expect(widths).toEqual([100]));
++  });
++
++  it('also runs when the animation is cancelled', async () => {
++    const { parent, child } = mount();
++    const animation = parent.animate([{ scale: '0.5' }, { scale: '1' }], { duration: 60_000 });
++    const callback = vi.fn();
++    afterAnimations(child, callback);
++    await new Promise((resolve) => setTimeout(resolve, 60));
++    expect(callback).not.toHaveBeenCalled();
++    animation.cancel();
++    await vi.waitFor(() => expect(callback).toHaveBeenCalledOnce());
++  });
++
++  it('does not run after it was stopped', async () => {
++    const { child } = mount();
++    const callback = vi.fn();
++    afterAnimations(child, callback)();
++    await new Promise((resolve) => setTimeout(resolve, 60));
++    expect(callback).not.toHaveBeenCalled();
++  });
++});
+diff --git a/apps/frontend/src/lib/dom/afterAnimations.ts b/apps/frontend/src/lib/dom/afterAnimations.ts
+new file mode 100644
+index 000000000..1b85b7753
+--- /dev/null
++++ b/apps/frontend/src/lib/dom/afterAnimations.ts
+@@ -0,0 +1,27 @@
++/**
++ * Run `callback` when the animations that currently move `node` have ended.
++ * The initial page reveal scales the app, which changes bounding rects without
++ * a resize, so a ResizeObserver alone keeps positions measured during it.
++ * Returns a function that cancels the callback.
++ */
++export function afterAnimations(node: Element, callback: () => void): () => void {
++  let stopped = false;
++  // Wait a frame: ancestors can start their animation after this node mounts.
++  const frame = requestAnimationFrame(() => {
++    const running = document.getAnimations().filter((animation) => {
++      const effect = animation.effect;
++      return (
++        effect instanceof KeyframeEffect &&
++        effect.target?.contains(node) &&
++        Number.isFinite(effect.getComputedTiming().endTime)
++      );
++    });
++    void Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
++      if (!stopped) callback();
++    });
++  });
++  return () => {
++    stopped = true;
++    cancelAnimationFrame(frame);
++  };
++}
 diff --git a/apps/frontend/src/lib/navigation/diceBridge.spec.ts b/apps/frontend/src/lib/navigation/diceBridge.spec.ts
 new file mode 100644
 index 000000000..baac18d47
