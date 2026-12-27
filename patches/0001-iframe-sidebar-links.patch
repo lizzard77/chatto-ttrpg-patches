@@ -7,24 +7,24 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
  apps/frontend/src/lib/RoomList.svelte         |  42 +++-
- .../src/lib/components/DiceBridgeHost.svelte  | 201 ++++++++++++++++++
- .../src/lib/components/EmbedFrameHost.svelte  |  98 +++++++++
- .../composer/MessageComposer.svelte           |  11 +
+ .../src/lib/components/DiceBridgeHost.svelte  | 214 ++++++++++++++++++
+ .../src/lib/components/EmbedFrameHost.svelte  |  98 ++++++++
+ .../composer/MessageComposer.svelte           |  20 +-
  .../components/voice/EmbedCallControls.svelte |  46 ++++
  .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++
  .../lib/dom/afterAnimations.svelte.spec.ts    |  42 ++++
  apps/frontend/src/lib/dom/afterAnimations.ts  |  27 +++
- .../src/lib/navigation/diceBridge.spec.ts     |  87 ++++++++
- .../src/lib/navigation/diceBridge.svelte.ts   | 100 +++++++++
+ .../src/lib/navigation/diceBridge.spec.ts     |  87 +++++++
+ .../src/lib/navigation/diceBridge.svelte.ts   | 100 ++++++++
  .../src/lib/navigation/embedFrames.spec.ts    |  65 ++++++
  .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++
- .../frontend/src/lib/navigation/embedTheme.ts | 159 ++++++++++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 159 +++++++++++++
  .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   4 +
  .../[serverId]/embed/[linkId]/+page.svelte    |  93 ++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 ++-
- 20 files changed, 1147 insertions(+), 11 deletions(-)
+ 20 files changed, 1167 insertions(+), 13 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/DiceBridgeHost.svelte
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
@@ -189,10 +189,10 @@ index ea9bbda7c..d220fb738 100644
  {/if}
 diff --git a/apps/frontend/src/lib/components/DiceBridgeHost.svelte b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
 new file mode 100644
-index 000000000..03d371eb1
+index 000000000..22ccdad40
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,214 @@
 +<!-- @component
 +Hosts the persistent Gallery dice bridge iframes for the active room group:
 +a compact interactive bar iframe pinned to the left composer anchor (or the
@@ -219,6 +219,8 @@ index 000000000..03d371eb1
 +  const EMBED_BAR_HEIGHT = 55;
 +  /** Up to this width the gallery's footer bar uses its narrow padding. */
 +  const EMBED_NARROW_WIDTH = 600;
++  /** Below this composer width the button shows only its icon, to leave room for the text. */
++  const COMPOSER_LABEL_WIDTH = 640;
 +  const CLOSED: DiceBridgeSize = {
 +    width: 98,
 +    height: 28,
@@ -251,7 +253,14 @@ index 000000000..03d371eb1
 +
 +  let barFrame = $state.raw<HTMLIFrameElement | null>(null);
 +  let barSize = $state.raw<DiceBridgeSize>(CLOSED);
-+  let pos = $state.raw({ left: 12, bottom: 12, maxW: 328, maxH: 560, embedWidth: 0 });
++  let pos = $state.raw({
++    left: 12,
++    bottom: 12,
++    maxW: 328,
++    maxH: 560,
++    embedWidth: 0,
++    compact: false
++  });
 +
 +  // Reset the reported size only when the iframe is replaced. `activeGame` is a
 +  // new object after every room list update; resetting then would shrink the
@@ -269,7 +278,8 @@ index 000000000..03d371eb1
 +        maxWidth: bounds.maxW,
 +        maxHeight: bounds.maxH,
 +        placement: bounds.embedWidth > 0 ? 'embed' : 'composer',
-+        embedWidth: bounds.embedWidth
++        embedWidth: bounds.embedWidth,
++        compact: bounds.compact
 +      },
 +      origin
 +    );
@@ -306,10 +316,12 @@ index 000000000..03d371eb1
 +      let left = 12;
 +      let bottom = 12;
 +      let embedWidth = 0;
++      let compact = false;
 +      if (anchor && anchor.isConnected) {
 +        const r = anchor.getBoundingClientRect();
 +        if (r.width > 0 && r.height > 0) {
 +          left = Math.round(r.left);
++          compact = (anchor.parentElement?.clientWidth ?? 0) < COMPOSER_LABEL_WIDTH;
 +          bottom = Math.round(vh - r.bottom);
 +        }
 +      } else if (embedNode && embedNode.isConnected) {
@@ -325,7 +337,8 @@ index 000000000..03d371eb1
 +        bottom,
 +        maxW: Math.max(44, vw - left - 8),
 +        maxH: Math.max(44, vh - bottom - 8),
-+        embedWidth
++        embedWidth,
++        compact
 +      };
 +    };
 +
@@ -499,7 +512,7 @@ index 000000000..1518600ce
 +  {/each}
 +</div>
 diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
-index 04c10737d..6548cc128 100644
+index 04c10737d..e5f38493a 100644
 --- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 +++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 @@ -32,6 +32,7 @@
@@ -510,11 +523,31 @@ index 04c10737d..6548cc128 100644
    import { loadEditor } from './loadEditor';
    const serverScope = useServerScope();
    const stores = serverScope.store;
-@@ -336,6 +337,16 @@
+@@ -213,6 +214,9 @@
+       cancelAnimationFrame(frame);
+     };
+   }
++
++  // The dice button takes its own column in front of the formatting button.
++  const showDice = $derived(!inThread && !composer.isEditing && !!diceBridge.activeGame);
+ </script>
+ 
+ <!-- Pointer convenience that focuses the editor from the padding. The editor itself is keyboard-focusable. -->
+@@ -299,7 +303,8 @@
+       />
+       <div
+         class={[
+-          'grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-1',
++          'grid min-w-0 items-start gap-1',
++          showDice ? 'grid-cols-[auto_auto_minmax(0,1fr)]' : 'grid-cols-[auto_minmax(0,1fr)]',
+           !expandedDraft &&
+             '@min-[400px]/composer:flex @min-[400px]/composer:items-end @min-[400px]/composer:comfortable-density:items-center'
+         ]}
+@@ -336,6 +341,16 @@
            />
          {/if}
  
-+        {#if !inThread && !composer.isEditing && diceBridge.activeGame}
++        {#if showDice}
 +          <div
 +            {@attach diceBridge.attachAnchor}
 +            class="h-7 shrink-0 comfortable-density:h-11 @min-[400px]/composer:compact-density:mb-1"
@@ -527,6 +560,16 @@ index 04c10737d..6548cc128 100644
          <CompactActionButton
            touchFriendly
            wrapperClass={expandedDraft ? undefined : '@min-[400px]/composer:compact-density:mb-1'}
+@@ -362,7 +377,8 @@
+         <div
+           {@attach observeEditorHeight}
+           class={[
+-            '-order-1 col-span-2 min-h-9 min-w-0 flex-1 px-0.5 py-0.5',
++            showDice ? 'col-span-3' : 'col-span-2',
++            '-order-1 min-h-9 min-w-0 flex-1 px-0.5 py-0.5',
+             !expandedDraft && '@min-[400px]/composer:order-none'
+           ]}
+           data-testid="composer-editor-row"
 diff --git a/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte b/apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
 new file mode 100644
 index 000000000..585ca1c8c
