@@ -7,24 +7,24 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
  apps/frontend/src/lib/RoomList.svelte         |  42 +++-
- .../src/lib/components/DiceBridgeHost.svelte  | 190 ++++++++++++++++++
+ .../src/lib/components/DiceBridgeHost.svelte  | 201 ++++++++++++++++++
  .../src/lib/components/EmbedFrameHost.svelte  |  98 +++++++++
- .../composer/MessageComposer.svelte           |  10 +
- .../components/voice/EmbedCallControls.svelte |  46 +++++
- .../lib/components/voice/EmbedCallIcon.svelte |  47 +++++
+ .../composer/MessageComposer.svelte           |  11 +
+ .../components/voice/EmbedCallControls.svelte |  46 ++++
+ .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++
  .../lib/dom/afterAnimations.svelte.spec.ts    |  42 ++++
  apps/frontend/src/lib/dom/afterAnimations.ts  |  27 +++
  .../src/lib/navigation/diceBridge.spec.ts     |  87 ++++++++
- .../src/lib/navigation/diceBridge.svelte.ts   |  98 +++++++++
+ .../src/lib/navigation/diceBridge.svelte.ts   | 100 +++++++++
  .../src/lib/navigation/embedFrames.spec.ts    |  65 ++++++
  .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++
- .../frontend/src/lib/navigation/embedTheme.ts | 155 ++++++++++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 159 ++++++++++++++
  .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   4 +
- .../[serverId]/embed/[linkId]/+page.svelte    |  93 +++++++++
+ .../[serverId]/embed/[linkId]/+page.svelte    |  93 ++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 ++-
- 20 files changed, 1129 insertions(+), 11 deletions(-)
+ 20 files changed, 1147 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/DiceBridgeHost.svelte
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
@@ -189,10 +189,10 @@ index ea9bbda7c..d220fb738 100644
  {/if}
 diff --git a/apps/frontend/src/lib/components/DiceBridgeHost.svelte b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
 new file mode 100644
-index 000000000..44415db1a
+index 000000000..03d371eb1
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,201 @@
 +<!-- @component
 +Hosts the persistent Gallery dice bridge iframes for the active room group:
 +a compact interactive bar iframe pinned to the left composer anchor (or the
@@ -219,7 +219,13 @@ index 000000000..44415db1a
 +  const EMBED_BAR_HEIGHT = 55;
 +  /** Up to this width the gallery's footer bar uses its narrow padding. */
 +  const EMBED_NARROW_WIDTH = 600;
-+  const CLOSED: DiceBridgeSize = { width: 44, height: 28, button: 28, open: false };
++  const CLOSED: DiceBridgeSize = {
++    width: 98,
++    height: 28,
++    button: 28,
++    buttonWidth: 98,
++    open: false
++  };
 +
 +  const activeServerId = $derived(getActiveServer());
 +  const serverStore = $derived(activeServerId ? serverRegistry.tryGetStore(activeServerId) : null);
@@ -341,6 +347,11 @@ index 000000000..44415db1a
 +      observer.disconnect();
 +      window.removeEventListener('resize', update);
 +    };
++  });
++
++  // The composer reserves exactly the space the button needs.
++  $effect(() => {
++    diceBridge.buttonWidth = barSize.buttonWidth;
 +  });
 +
 +  const barWidth = $derived(Math.min(barSize.width, pos.maxW));
@@ -488,7 +499,7 @@ index 000000000..1518600ce
 +  {/each}
 +</div>
 diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
-index 04c10737d..ffab40ee5 100644
+index 04c10737d..6548cc128 100644
 --- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 +++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 @@ -32,6 +32,7 @@
@@ -499,14 +510,15 @@ index 04c10737d..ffab40ee5 100644
    import { loadEditor } from './loadEditor';
    const serverScope = useServerScope();
    const stores = serverScope.store;
-@@ -336,6 +337,15 @@
+@@ -336,6 +337,16 @@
            />
          {/if}
  
 +        {#if !inThread && !composer.isEditing && diceBridge.activeGame}
 +          <div
 +            {@attach diceBridge.attachAnchor}
-+            class="h-7 w-[44px] shrink-0 comfortable-density:h-11 comfortable-density:w-[54px] @min-[400px]/composer:compact-density:mb-1"
++            class="h-7 shrink-0 comfortable-density:h-11 @min-[400px]/composer:compact-density:mb-1"
++            style:width="{diceBridge.buttonWidth}px"
 +            aria-hidden="true"
 +            data-testid="composer-dice-anchor"
 +          ></div>
@@ -796,10 +808,10 @@ index 000000000..baac18d47
 +});
 diff --git a/apps/frontend/src/lib/navigation/diceBridge.svelte.ts b/apps/frontend/src/lib/navigation/diceBridge.svelte.ts
 new file mode 100644
-index 000000000..29d8b1fa3
+index 000000000..7c8d2e795
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/diceBridge.svelte.ts
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,100 @@
 +import { untrack } from 'svelte';
 +import { isEmbeddedSidebarLink, stripSidebarLinkEmbed } from './sidebarLinkEmbed';
 +import { sidebarLinkTarget } from './sidebarLinkTarget';
@@ -884,6 +896,8 @@ index 000000000..29d8b1fa3
 +class DiceBridgeState {
 +  activeGame = $state.raw<DiceGameTarget | null>(null);
 +  anchor = $state.raw<HTMLElement | null>(null);
++  /** Width of the closed dice button, reserved by the composer anchor. */
++  buttonWidth = $state(98);
 +
 +  /** Attachment for the left-side anchor slot inside the room composer. */
 +  attachAnchor = (node: HTMLElement) => {
@@ -1044,10 +1058,10 @@ index 000000000..ada11bbec
 +export const embedFrames = new EmbedFrames();
 diff --git a/apps/frontend/src/lib/navigation/embedTheme.ts b/apps/frontend/src/lib/navigation/embedTheme.ts
 new file mode 100644
-index 000000000..d528e4dff
+index 000000000..2adee0b39
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedTheme.ts
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,159 @@
 +// Tells an embedded page which colours Chatto uses, so companion pages can
 +// match the active theme, accent, tone, and contrast.
 +//
@@ -1179,6 +1193,8 @@ index 000000000..d528e4dff
 +  height: number;
 +  /** Height of the button itself, without the flyout above it. */
 +  button: number;
++  /** Width of the button itself. */
++  buttonWidth: number;
 +  open: boolean;
 +}
 +
@@ -1192,10 +1208,12 @@ index 000000000..d528e4dff
 +      const height = Number(event.data.height);
 +      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
 +      const button = Number(event.data.button);
++      const buttonWidth = Number(event.data.buttonWidth);
 +      onSize({
 +        width,
 +        height,
 +        button: button > 0 ? button : 28,
++        buttonWidth: buttonWidth > 0 ? buttonWidth : 44,
 +        open: event.data.open === true
 +      });
 +    };
