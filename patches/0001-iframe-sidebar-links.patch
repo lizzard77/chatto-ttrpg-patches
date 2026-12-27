@@ -7,22 +7,22 @@ Subject: [PATCH] Frontend: embed sidebar links in an iframe
  apps/frontend/messages/de-DE/room.json        |   4 +
  apps/frontend/messages/en-GB/room.json        |   4 +
  apps/frontend/src/lib/RoomList.svelte         |  42 ++++-
- .../src/lib/components/DiceBridgeHost.svelte  | 131 ++++++++++++++++
- .../src/lib/components/EmbedFrameHost.svelte  |  93 +++++++++++
+ .../src/lib/components/DiceBridgeHost.svelte  | 164 ++++++++++++++++++
+ .../src/lib/components/EmbedFrameHost.svelte  |  93 ++++++++++
  .../composer/MessageComposer.svelte           |  10 ++
- .../components/voice/EmbedCallControls.svelte |  46 ++++++
- .../lib/components/voice/EmbedCallIcon.svelte |  47 ++++++
- .../src/lib/navigation/diceBridge.spec.ts     |  87 +++++++++++
- .../src/lib/navigation/diceBridge.svelte.ts   |  98 ++++++++++++
- .../src/lib/navigation/embedFrames.spec.ts    |  65 ++++++++
- .../src/lib/navigation/embedFrames.svelte.ts  |  67 ++++++++
- .../frontend/src/lib/navigation/embedTheme.ts | 146 ++++++++++++++++++
- .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 ++++
+ .../components/voice/EmbedCallControls.svelte |  46 +++++
+ .../lib/components/voice/EmbedCallIcon.svelte |  47 +++++
+ .../src/lib/navigation/diceBridge.spec.ts     |  87 ++++++++++
+ .../src/lib/navigation/diceBridge.svelte.ts   |  98 +++++++++++
+ .../src/lib/navigation/embedFrames.spec.ts    |  65 +++++++
+ .../src/lib/navigation/embedFrames.svelte.ts  |  67 +++++++
+ .../frontend/src/lib/navigation/embedTheme.ts | 147 ++++++++++++++++
+ .../src/lib/navigation/sidebarLinkEmbed.ts    |  27 +++
  apps/frontend/src/lib/ui/AppHeader.svelte     |   3 +
  apps/frontend/src/routes/+layout.svelte       |   4 +
- .../[serverId]/embed/[linkId]/+page.svelte    |  93 +++++++++++
+ .../[serverId]/embed/[linkId]/+page.svelte    |  93 ++++++++++
  .../manage/rooms/AdminRoomLayoutEditor.svelte |  31 +++-
- 18 files changed, 987 insertions(+), 11 deletions(-)
+ 18 files changed, 1021 insertions(+), 11 deletions(-)
  create mode 100644 apps/frontend/src/lib/components/DiceBridgeHost.svelte
  create mode 100644 apps/frontend/src/lib/components/EmbedFrameHost.svelte
  create mode 100644 apps/frontend/src/lib/components/voice/EmbedCallControls.svelte
@@ -185,10 +185,10 @@ index ea9bbda7c..d220fb738 100644
  {/if}
 diff --git a/apps/frontend/src/lib/components/DiceBridgeHost.svelte b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
 new file mode 100644
-index 000000000..dcf8d3153
+index 000000000..a571d209f
 --- /dev/null
 +++ b/apps/frontend/src/lib/components/DiceBridgeHost.svelte
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,164 @@
 +<!-- @component
 +Hosts the persistent Gallery dice bridge iframes for the active room group:
 +a compact interactive bar iframe pinned to the left composer anchor (or the
@@ -203,6 +203,8 @@ index 000000000..dcf8d3153
 +  import { embedFrames } from '$lib/navigation/embedFrames.svelte';
 +  import { diceBridge, resolveDiceGame } from '$lib/navigation/diceBridge.svelte';
 +  import {
++    DICE_BOUNDS,
++    DICE_READY,
 +    syncEmbedTheme,
 +    watchDiceBridgeSize,
 +    type DiceBridgeSize
@@ -230,14 +232,43 @@ index 000000000..dcf8d3153
 +    diceBridge.activeGame = activeGame;
 +  });
 +
-+  let barSize = $state.raw<DiceBridgeSize>({ width: 44, height: 44, open: false });
++  let barFrame = $state.raw<HTMLIFrameElement | null>(null);
++  let barSize = $state.raw<DiceBridgeSize>({ width: 44, height: 28, open: false });
 +  let pos = $state.raw({ left: 12, bottom: 12, maxW: 328, maxH: 560 });
 +
 +  // Reset reported size when switching to another game.
 +  $effect(() => {
 +    void activeGame?.key;
-+    barSize = { width: 44, height: 44, open: false };
++    barSize = { width: 44, height: 28, open: false };
 +  });
++
++  function sendBounds(frame: HTMLIFrameElement | null, origin: string, maxW: number, maxH: number) {
++    frame?.contentWindow?.postMessage(
++      { type: DICE_BOUNDS, maxWidth: maxW, maxHeight: maxH },
++      origin
++    );
++  }
++
++  $effect(() => {
++    if (!activeGame) return;
++    sendBounds(barFrame, activeGame.origin, pos.maxW, pos.maxH);
++  });
++
++  function syncBounds(origin: string) {
++    return (frame: HTMLIFrameElement) => {
++      const send = () => sendBounds(frame, origin, pos.maxW, pos.maxH);
++      const onMessage = (event: MessageEvent) => {
++        if (event.source !== frame.contentWindow || event.origin !== origin) return;
++        if (event.data?.type === DICE_READY) send();
++      };
++      frame.addEventListener('load', send);
++      window.addEventListener('message', onMessage);
++      return () => {
++        frame.removeEventListener('load', send);
++        window.removeEventListener('message', onMessage);
++      };
++    };
++  }
 +
 +  $effect(() => {
 +    if (!activeGame) return;
@@ -296,9 +327,11 @@ index 000000000..dcf8d3153
 +    {@const barSrc = `${activeGame.origin}/?chatto#/bridge-bar/${encoded}`}
 +    {@const d3Src = `${activeGame.origin}/?chatto#/bridge-3d/${encoded}`}
 +    <iframe
++      bind:this={barFrame}
 +      src={barSrc}
 +      title="Würfel ({activeGame.game})"
 +      {@attach syncEmbedTheme(activeGame.origin)}
++      {@attach syncBounds(activeGame.origin)}
 +      {@attach watchDiceBridgeSize(activeGame.origin, (size) => (barSize = size))}
 +      class="pointer-events-auto fixed z-20 border-0 bg-transparent"
 +      style:left="{pos.left}px"
@@ -420,7 +453,7 @@ index 000000000..8a758965a
 +  {/each}
 +</div>
 diff --git a/apps/frontend/src/lib/components/composer/MessageComposer.svelte b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
-index 04c10737d..d9ce96ad7 100644
+index 04c10737d..ffab40ee5 100644
 --- a/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 +++ b/apps/frontend/src/lib/components/composer/MessageComposer.svelte
 @@ -32,6 +32,7 @@
@@ -438,7 +471,7 @@ index 04c10737d..d9ce96ad7 100644
 +        {#if !inThread && !composer.isEditing && diceBridge.activeGame}
 +          <div
 +            {@attach diceBridge.attachAnchor}
-+            class="h-9 w-9 shrink-0 @min-[400px]/composer:compact-density:mb-1"
++            class="h-7 w-[44px] shrink-0 comfortable-density:h-11 comfortable-density:w-[54px] @min-[400px]/composer:compact-density:mb-1"
 +            aria-hidden="true"
 +            data-testid="composer-dice-anchor"
 +          ></div>
@@ -895,10 +928,10 @@ index 000000000..ada11bbec
 +export const embedFrames = new EmbedFrames();
 diff --git a/apps/frontend/src/lib/navigation/embedTheme.ts b/apps/frontend/src/lib/navigation/embedTheme.ts
 new file mode 100644
-index 000000000..8962944f6
+index 000000000..9530bb5ea
 --- /dev/null
 +++ b/apps/frontend/src/lib/navigation/embedTheme.ts
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,147 @@
 +// Tells an embedded page which colours Chatto uses, so companion pages can
 +// match the active theme, accent, tone, and contrast.
 +//
@@ -918,6 +951,7 @@ index 000000000..8962944f6
 +export const EMBED_DICE_HOSTED = 'chatto-embed:dice-hosted';
 +export const DICE_READY = 'chatto-dice:ready';
 +export const DICE_SIZE = 'chatto-dice:size';
++export const DICE_BOUNDS = 'chatto-dice:bounds';
 +
 +const tokens = {
 +  background: '--color-background',
